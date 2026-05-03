@@ -1,0 +1,70 @@
+import { describe, expect, it, vi } from "vitest";
+import type { DriftClassification, TabActivityEvent } from "@drift-catcher/shared";
+import { createSessionService } from "./sessionService";
+
+function event(url = "https://www.youtube.com/watch?v=abc"): TabActivityEvent {
+  return {
+    id: "evt-1",
+    activity: "activated",
+    url,
+    title: "Minecraft farm tutorial",
+    occurredAt: "2026-05-03T16:00:00.000Z",
+    source: {
+      browser: "chrome",
+      extensionVersion: "0.0.1"
+    }
+  };
+}
+
+const drift: DriftClassification = {
+  label: "drift",
+  score: 0.82,
+  reasons: ["distracting host with no intent overlap"]
+};
+
+describe("createSessionService", () => {
+  it("ignores tab activity while inactive", () => {
+    const classifier = vi.fn(() => drift);
+    const notifier = { notifyDrift: vi.fn() };
+    const service = createSessionService({ classifier, notifier, now: () => new Date("2026-05-03T16:00:00.000Z") });
+
+    service.handleTabActivity(event());
+
+    expect(classifier).not.toHaveBeenCalled();
+    expect(notifier.notifyDrift).not.toHaveBeenCalled();
+    expect(service.getState().currentActivity).toBeNull();
+  });
+
+  it("classifies active session events and notifies on drift", () => {
+    const classifier = vi.fn(() => drift);
+    const notifier = { notifyDrift: vi.fn() };
+    const service = createSessionService({ classifier, notifier, now: () => new Date("2026-05-03T16:00:00.000Z") });
+
+    service.startSession("Prepare frontend system design interview");
+    service.handleTabActivity(event());
+
+    expect(classifier).toHaveBeenCalledWith({
+      intent: "Prepare frontend system design interview",
+      event: event()
+    });
+    expect(notifier.notifyDrift).toHaveBeenCalledTimes(1);
+    expect(service.getState().latestClassification?.label).toBe("drift");
+    expect(service.getState().lastNotificationAt).toBe("2026-05-03T16:00:00.000Z");
+  });
+
+  it("enforces a two minute notification cooldown by host", () => {
+    const classifier = vi.fn(() => drift);
+    const notifier = { notifyDrift: vi.fn() };
+    let now = new Date("2026-05-03T16:00:00.000Z");
+    const service = createSessionService({ classifier, notifier, now: () => now, cooldownMs: 120_000 });
+
+    service.startSession("Prepare frontend system design interview");
+    service.handleTabActivity(event("https://www.youtube.com/watch?v=abc"));
+    now = new Date("2026-05-03T16:01:00.000Z");
+    service.handleTabActivity(event("https://www.youtube.com/watch?v=def"));
+    now = new Date("2026-05-03T16:02:01.000Z");
+    service.handleTabActivity(event("https://www.youtube.com/watch?v=ghi"));
+
+    expect(notifier.notifyDrift).toHaveBeenCalledTimes(2);
+  });
+});
