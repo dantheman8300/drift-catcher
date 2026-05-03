@@ -104,8 +104,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
 
       const classification = options.classifier({ intent: state.intent, event });
       const next: Partial<AppStateSnapshot> = {
-        currentActivity: event,
-        latestClassification: classification,
+        currentActivity: structuredClone(event),
+        latestClassification: structuredClone(classification),
         lastError: null
       };
 

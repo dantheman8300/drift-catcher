@@ -22,6 +22,12 @@ const drift: DriftClassification = {
   reasons: ["distracting host with no intent overlap"]
 };
 
+const aligned: DriftClassification = {
+  label: "aligned",
+  score: 0.91,
+  reasons: ["activity matches the session intent"]
+};
+
 describe("createSessionService", () => {
   it("ignores tab activity while inactive", () => {
     const classifier = vi.fn(() => drift);
@@ -50,6 +56,18 @@ describe("createSessionService", () => {
     expect(notifier.notifyDrift).toHaveBeenCalledTimes(1);
     expect(service.getState().latestClassification?.label).toBe("drift");
     expect(service.getState().lastNotificationAt).toBe("2026-05-03T16:00:00.000Z");
+  });
+
+  it("does not notify for aligned classifications", () => {
+    const classifier = vi.fn(() => aligned);
+    const notifier = { notifyDrift: vi.fn() };
+    const service = createSessionService({ classifier, notifier, now: () => new Date("2026-05-03T16:00:00.000Z") });
+
+    service.startSession("Prepare frontend system design interview");
+    service.handleTabActivity(event());
+
+    expect(notifier.notifyDrift).not.toHaveBeenCalled();
+    expect(service.getState().latestClassification?.label).toBe("aligned");
   });
 
   it("enforces a two minute notification cooldown by host", () => {
@@ -124,5 +142,25 @@ describe("createSessionService", () => {
     expect(service.getState().currentActivity).toBeNull();
     expect(service.getState().latestClassification).toBeNull();
     expect(service.getState().lastNotificationAt).toBeNull();
+  });
+
+  it("stores cloned activity and classification state", () => {
+    const mutableEvent = event();
+    const mutableClassification: DriftClassification = {
+      label: "drift",
+      score: 0.82,
+      reasons: ["original reason"]
+    };
+    const classifier = vi.fn(() => mutableClassification);
+    const notifier = { notifyDrift: vi.fn() };
+    const service = createSessionService({ classifier, notifier, now: () => new Date("2026-05-03T16:00:00.000Z") });
+
+    service.startSession("Prepare frontend system design interview");
+    service.handleTabActivity(mutableEvent);
+    mutableEvent.title = "Mutated after handling";
+    mutableClassification.reasons.push("mutated after handling");
+
+    expect(service.getState().currentActivity?.title).toBe("Minecraft farm tutorial");
+    expect(service.getState().latestClassification?.reasons).toEqual(["original reason"]);
   });
 });
