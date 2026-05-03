@@ -1,6 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import type { DriftClassification, TabActivityEvent } from "@drift-catcher/shared";
+import { createOpenAiClassifier } from "./openAiClassifier";
 import { createClassifierProvider } from "./providerFactory";
+
+vi.mock("./openAiClassifier", () => ({
+  createOpenAiClassifier: vi.fn(() => ({
+    classify: async () => ({
+      label: "aligned",
+      score: 0.9,
+      reasons: ["mocked OpenAI classifier"]
+    })
+  }))
+}));
 
 function event(): TabActivityEvent {
   return {
@@ -109,5 +120,90 @@ describe("createClassifierProvider", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("rejects without fallback when the parent signal aborts while cloud classification is pending", async () => {
+    const controller = new AbortController();
+    const cloud = vi.fn(() => new Promise<DriftClassification>(() => undefined));
+    const fallback = vi.fn(async () => fallbackClassification);
+    const classifier = createClassifierProvider({
+      env: { OPENAI_API_KEY: "test-key" },
+      cloudClassifier: { classify: cloud },
+      fallbackClassifier: { classify: fallback }
+    });
+
+    const result = classifier.classify(input, controller.signal);
+    controller.abort();
+
+    await expect(result).rejects.toThrow(/aborted/i);
+    expect(fallback).not.toHaveBeenCalled();
+  });
+
+  it("rejects without fallback when the parent signal is already aborted", async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const cloud = vi.fn(async () => ({
+      label: "aligned" as const,
+      score: 0.9,
+      reasons: ["cloud result"]
+    }));
+    const fallback = vi.fn(async () => fallbackClassification);
+    const classifier = createClassifierProvider({
+      env: { OPENAI_API_KEY: "test-key" },
+      cloudClassifier: { classify: cloud },
+      fallbackClassifier: { classify: fallback }
+    });
+
+    await expect(classifier.classify(input, controller.signal)).rejects.toThrow(/aborted/i);
+    expect(cloud).not.toHaveBeenCalled();
+    expect(fallback).not.toHaveBeenCalled();
+  });
+
+  it("uses the fallback classifier when the provider is forced to heuristic", async () => {
+    const cloud = vi.fn(async () => ({
+      label: "aligned" as const,
+      score: 0.9,
+      reasons: ["cloud result"]
+    }));
+    const fallback = vi.fn(async () => fallbackClassification);
+    const classifier = createClassifierProvider({
+      env: {
+        OPENAI_API_KEY: "test-key",
+        DRIFT_CLASSIFIER_PROVIDER: "heuristic"
+      },
+      cloudClassifier: { classify: cloud },
+      fallbackClassifier: { classify: fallback }
+    });
+
+    const result = await classifier.classify(input);
+
+    expect(result).toEqual(fallbackClassification);
+    expect(fallback).toHaveBeenCalledTimes(1);
+    expect(cloud).not.toHaveBeenCalled();
+  });
+
+  it("passes DRIFT_CLASSIFIER_MODEL into the OpenAI classifier", async () => {
+    const cloudClassification: DriftClassification = {
+      label: "maybe_related",
+      score: 0.51,
+      reasons: ["mocked OpenAI classifier"]
+    };
+    vi.mocked(createOpenAiClassifier).mockReturnValueOnce({
+      classify: async () => cloudClassification
+    });
+    const classifier = createClassifierProvider({
+      env: {
+        OPENAI_API_KEY: "test-key",
+        DRIFT_CLASSIFIER_MODEL: "gpt-test-model"
+      }
+    });
+
+    const result = await classifier.classify(input);
+
+    expect(result).toEqual(cloudClassification);
+    expect(createOpenAiClassifier).toHaveBeenCalledWith({
+      apiKey: "test-key",
+      model: "gpt-test-model"
+    });
   });
 });

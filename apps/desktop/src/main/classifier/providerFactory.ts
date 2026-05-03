@@ -16,6 +16,13 @@ export interface ClassifierProviderOptions {
   timeoutMs?: number;
 }
 
+class ParentAbortError extends Error {
+  constructor() {
+    super("classification aborted by parent signal");
+    this.name = "ParentAbortError";
+  }
+}
+
 function withFallbackReason(classification: DriftClassification, reason: string): DriftClassification {
   return {
     ...classification,
@@ -29,6 +36,10 @@ async function classifyWithTimeout(
   parentSignal: AbortSignal | undefined,
   timeoutMs: number
 ): Promise<DriftClassification> {
+  if (parentSignal?.aborted) {
+    throw new ParentAbortError();
+  }
+
   const controller = new AbortController();
   let timeout: ReturnType<typeof setTimeout> | undefined;
   let abortFromParent: (() => void) | undefined;
@@ -43,13 +54,8 @@ async function classifyWithTimeout(
   const parentAbortPromise = new Promise<never>((_, reject) => {
     abortFromParent = () => {
       controller.abort();
-      reject(new Error("cloud classifier aborted"));
+      reject(new ParentAbortError());
     };
-
-    if (parentSignal?.aborted) {
-      abortFromParent();
-      return;
-    }
 
     parentSignal?.addEventListener("abort", abortFromParent, { once: true });
   });
@@ -84,7 +90,11 @@ export function createClassifierProvider(options: ClassifierProviderOptions = {}
     async classify(input, signal) {
       try {
         return await classifyWithTimeout(cloudClassifier, input, signal, timeoutMs);
-      } catch {
+      } catch (error) {
+        if (error instanceof ParentAbortError) {
+          throw error;
+        }
+
         const fallback = await fallbackClassifier.classify(input, signal);
         return withFallbackReason(fallback, "fallback heuristic after cloud classifier error");
       }
