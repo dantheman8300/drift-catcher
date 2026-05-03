@@ -24,6 +24,14 @@ function eventWithUrl(url: string): TabActivityEvent {
   };
 }
 
+function eventWithTitleAndUrl(title: string, url: string): TabActivityEvent {
+  return {
+    ...event(),
+    title,
+    url
+  };
+}
+
 type ParseResponse = Promise<{ output_parsed: unknown }>;
 type ParseMock = Mock<(request: Record<string, unknown>, options?: { signal?: AbortSignal }) => ParseResponse>;
 
@@ -159,6 +167,32 @@ describe("createOpenAiClassifier", () => {
       "New tabs, blank tabs, generic browser pages, search, docs, source control, AI chat, and work tools should be maybe_related unless there is clear off-task evidence."
     );
     expect(prompt).toContain("Use maybe_related when evidence is insufficient.");
+  });
+
+  it("prompts that work tools can still be drift when the visible project is unrelated", async () => {
+    const client = fakeClient({
+      label: "drift",
+      score: 0.78,
+      reasons: ["The visible project name is unrelated to interview practice."]
+    });
+    const classifier = createOpenAiClassifier({ client, model: "gpt-5.4-nano" });
+
+    await classifier.classify({
+      intent: "Practice coding interviews",
+      event: eventWithTitleAndUrl(
+        "lovely-nature",
+        "https://railway.com/project/05c5cdbd-f50d-413d-a35d-560ffbe465ff/service/e727f651-b8d2-48bd-94e7-85d4c7f84c53"
+      )
+    });
+
+    const prompt = userPrompt(firstRequest(client));
+
+    expect(prompt).toContain("Work tools are not automatically maybe_related.");
+    expect(prompt).toContain(
+      "If a work-adjacent site shows a project, service, repo, dashboard, or app name that is clearly unrelated to the intent, classify it as drift."
+    );
+    expect(prompt).toContain("Tab title: lovely-nature");
+    expect(prompt).toContain("Tab URL: railway.com");
   });
 
   it("redacts unparseable tab URLs before prompting", async () => {

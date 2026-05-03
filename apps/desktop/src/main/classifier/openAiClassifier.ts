@@ -41,6 +41,8 @@ function classificationPrompt(input: ClassifierInput): string {
     "Use drift only when the tab is clearly unrelated entertainment, games, social/chat, shopping, HR/admin, personal finance, unrelated news, or another obvious off-task page.",
     "Do not use drift just because there is no obvious keyword overlap.",
     "New tabs, blank tabs, generic browser pages, search, docs, source control, AI chat, and work tools should be maybe_related unless there is clear off-task evidence.",
+    "Work tools are not automatically maybe_related.",
+    "If a work-adjacent site shows a project, service, repo, dashboard, or app name that is clearly unrelated to the intent, classify it as drift.",
     "YouTube or media pages can be aligned or maybe_related when the title plausibly supports the intent.",
     "Use maybe_related when evidence is insufficient.",
     "Do not moralize, shame, or infer sensitive traits."
