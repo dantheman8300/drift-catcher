@@ -104,6 +104,8 @@ export function createClassifierProvider(options: ClassifierProviderOptions = {}
           throw error;
         }
 
+        throwIfParentAborted(signal);
+
         const fallback = await fallbackClassifier.classify(input, signal);
         return withFallbackReason(fallback, "fallback heuristic after cloud classifier error");
       }

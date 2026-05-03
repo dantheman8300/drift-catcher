@@ -152,6 +152,28 @@ describe("createClassifierProvider", () => {
     expect(fallback).not.toHaveBeenCalled();
   });
 
+  it("rejects without fallback when parent abort makes an abort-aware cloud classifier reject", async () => {
+    const controller = new AbortController();
+    const cloud = vi.fn(
+      (_input, signal?: AbortSignal) =>
+        new Promise<DriftClassification>((_resolve, reject) => {
+          signal?.addEventListener("abort", () => reject(new Error("cloud saw child abort")), { once: true });
+        })
+    );
+    const fallback = vi.fn(async () => fallbackClassification);
+    const classifier = createClassifierProvider({
+      env: { OPENAI_API_KEY: "test-key" },
+      cloudClassifier: { classify: cloud },
+      fallbackClassifier: { classify: fallback }
+    });
+
+    const result = classifier.classify(input, controller.signal);
+    controller.abort();
+
+    await expect(result).rejects.toThrow(/aborted/i);
+    expect(fallback).not.toHaveBeenCalled();
+  });
+
   it("rejects without fallback when the parent signal is already aborted", async () => {
     const controller = new AbortController();
     controller.abort();
