@@ -8,6 +8,6 @@ export type {
   TabActivityKind,
   TabActivityMessage,
   WebSocketStatus,
-} from "./contracts";
-export { isValidUrl, normalizeHost } from "./url";
-export { validateInboundMessage, type ValidationResult } from "./validation";
+} from "./contracts.js";
+export { isValidUrl, normalizeHost } from "./url.js";
+export { validateInboundMessage, type ValidationResult } from "./validation.js";

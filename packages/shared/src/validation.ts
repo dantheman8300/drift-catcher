@@ -1,5 +1,5 @@
-import type { InboundMessage, TabActivityEvent } from "./contracts";
-import { isValidUrl } from "./url";
+import type { InboundMessage, TabActivityEvent } from "./contracts.js";
+import { isValidUrl } from "./url.js";
 
 export type ValidationResult<T> =
   | { ok: true; value: T }

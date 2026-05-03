@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { normalizeHost, validateInboundMessage } from "./index";
+import { normalizeHost, validateInboundMessage } from "./index.js";
 
 const validMessage = {
   type: "tab_activity",
