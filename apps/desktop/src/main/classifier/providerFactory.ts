@@ -30,15 +30,19 @@ function withFallbackReason(classification: DriftClassification, reason: string)
   };
 }
 
+function throwIfParentAborted(signal: AbortSignal | undefined): void {
+  if (signal?.aborted) {
+    throw new ParentAbortError();
+  }
+}
+
 async function classifyWithTimeout(
   classifier: DriftClassifier,
   input: ClassifierInput,
   parentSignal: AbortSignal | undefined,
   timeoutMs: number
 ): Promise<DriftClassification> {
-  if (parentSignal?.aborted) {
-    throw new ParentAbortError();
-  }
+  throwIfParentAborted(parentSignal);
 
   const controller = new AbortController();
   let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -75,7 +79,12 @@ export function createClassifierProvider(options: ClassifierProviderOptions = {}
   const shouldUseOpenAi = provider === "openai" || (provider === "auto" && Boolean(env.OPENAI_API_KEY));
 
   if (!shouldUseOpenAi) {
-    return fallbackClassifier;
+    return {
+      async classify(input, signal) {
+        throwIfParentAborted(signal);
+        return fallbackClassifier.classify(input, signal);
+      }
+    };
   }
 
   const cloudClassifier =
