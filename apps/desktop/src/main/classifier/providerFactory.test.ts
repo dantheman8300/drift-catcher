@@ -135,6 +135,32 @@ describe("createClassifierProvider", () => {
     }
   });
 
+  it("uses a five second default cloud classifier timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      const cloud = vi.fn(() => new Promise<DriftClassification>(() => undefined));
+      const fallback = vi.fn(async () => fallbackClassification);
+      const classifier = createClassifierProvider({
+        env: { OPENAI_API_KEY: "test-key" },
+        cloudClassifier: { classify: cloud },
+        fallbackClassifier: { classify: fallback }
+      });
+
+      const resultPromise = classifier.classify(input);
+
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(fallback).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      const result = await resultPromise;
+
+      expect(result.reasons[0]).toBe("fallback heuristic after cloud classifier timeout");
+      expect(fallback).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("rejects without fallback when the parent signal aborts while cloud classification is pending", async () => {
     const controller = new AbortController();
     const cloud = vi.fn(() => new Promise<DriftClassification>(() => undefined));

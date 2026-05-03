@@ -122,7 +122,7 @@ export function createClassifierProvider(options: ClassifierProviderOptions = {}
       apiKey: env.OPENAI_API_KEY,
       model: env.DRIFT_CLASSIFIER_MODEL
     });
-  const timeoutMs = options.timeoutMs ?? 2000;
+  const timeoutMs = options.timeoutMs ?? 5000;
 
   return {
     async classify(input, signal) {

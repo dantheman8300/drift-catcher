@@ -28,7 +28,7 @@ The desktop app listens for tab activity at `ws://localhost:3784`.
 
 ## Classification Configuration
 
-By default, the desktop app uses OpenAI for classification when `OPENAI_API_KEY` is present. If the key is missing, the provider times out, the network is unavailable, or the model returns invalid structured output, the app falls back to the local heuristic classifier.
+By default, the desktop app uses OpenAI for classification when `OPENAI_API_KEY` is present. If the key is missing, the provider times out after five seconds, the network is unavailable, or the model returns invalid structured output, the app falls back to the local heuristic classifier.
 
 ```bash
 OPENAI_API_KEY=sk-... pnpm dev:desktop
