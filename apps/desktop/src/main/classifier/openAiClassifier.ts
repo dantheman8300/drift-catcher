@@ -20,7 +20,7 @@ const DEFAULT_MODEL = "gpt-5.4-nano";
 function minimizeUrl(url: string): string {
   try {
     const parsed = new URL(url);
-    return `${parsed.hostname}${parsed.pathname}`;
+    return parsed.hostname;
   } catch {
     return url;
   }

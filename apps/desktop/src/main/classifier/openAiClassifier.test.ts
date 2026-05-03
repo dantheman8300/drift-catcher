@@ -7,7 +7,7 @@ function event(): TabActivityEvent {
   return {
     id: "evt-1",
     activity: "activated",
-    url: "https://user:pass@www.youtube.com/watch?v=abc&token=secret-token#watch-later",
+    url: "https://user:pass@docs.example.com/private/repos/acme/secret-doc-id?token=secret-token#invite-link",
     title: "Minecraft farm tutorial",
     occurredAt: "2026-05-03T16:00:00.000Z",
     source: {
@@ -103,11 +103,12 @@ describe("createOpenAiClassifier", () => {
 
     const prompt = userPrompt(firstRequest(client));
 
-    expect(prompt).toContain("Tab URL: www.youtube.com/watch");
+    expect(prompt).toContain("Tab URL: docs.example.com");
     expect(prompt).not.toContain("user:pass");
-    expect(prompt).not.toContain("v=abc");
+    expect(prompt).not.toContain("private");
+    expect(prompt).not.toContain("secret-doc-id");
     expect(prompt).not.toContain("token=secret-token");
-    expect(prompt).not.toContain("watch-later");
+    expect(prompt).not.toContain("invite-link");
   });
 
   it("rejects invalid structured output", async () => {
