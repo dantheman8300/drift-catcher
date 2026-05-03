@@ -770,13 +770,12 @@ export function classifyWithHeuristic(input: ClassifierInput): DriftClassificati
   const contentTokens = tokenize(`${input.event.title} ${urlText(input.event.url)}`);
   const titleTokens = tokenize(input.event.title);
   const overlap = countOverlap(intentTokens, contentTokens);
-  const overlapRatio = intentTokens.size === 0 ? 0 : overlap / intentTokens.size;
   const isWorkAdjacent = WORK_ADJACENT_HOSTS.has(host);
   const isDistractingHost = DISTRACTING_HOSTS.has(host);
   const hasDistractingTitle = [...titleTokens].some((token) => DISTRACTING_TITLE_TERMS.has(token));
   const reasons: string[] = [];
 
-  if (overlap >= 2 || overlapRatio >= 0.45) {
+  if (overlap >= 2) {
     reasons.push("strong title or URL overlap with intent");
     return { label: "aligned", score: 0.85, reasons };
   }
