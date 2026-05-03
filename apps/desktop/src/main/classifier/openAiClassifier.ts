@@ -17,13 +17,22 @@ export interface OpenAiClassifierOptions {
 
 const DEFAULT_MODEL = "gpt-5.4-nano";
 
+function minimizeUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    return `${parsed.hostname}${parsed.pathname}`;
+  } catch {
+    return url;
+  }
+}
+
 function classificationPrompt(input: ClassifierInput): string {
   return [
     "Classify whether the active browser tab supports the user's current focus intent.",
     "",
     `Intent: ${input.intent}`,
     `Tab title: ${input.event.title || "(empty)"}`,
-    `Tab URL: ${input.event.url}`,
+    `Tab URL: ${minimizeUrl(input.event.url)}`,
     "",
     "Use aligned when the tab directly supports the intent.",
     "Use maybe_related when the tab may be a work tool, docs, search, AI chat, source control, or otherwise plausibly useful.",
@@ -46,6 +55,7 @@ export function createOpenAiClassifier(options: OpenAiClassifierOptions = {}): D
       const response = await client.responses.parse(
         {
           model,
+          store: false,
           input: [
             {
               role: "system",
@@ -87,9 +97,6 @@ export function createOpenAiClassifier(options: OpenAiClassifierOptions = {}): D
                 required: ["label", "score", "reasons"]
               }
             }
-          },
-          reasoning: {
-            effort: "none"
           }
         },
         { signal }

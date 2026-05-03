@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { Mock } from "vitest";
 import type { TabActivityEvent } from "@drift-catcher/shared";
 import { createOpenAiClassifier } from "./openAiClassifier";
 
@@ -6,7 +7,7 @@ function event(): TabActivityEvent {
   return {
     id: "evt-1",
     activity: "activated",
-    url: "https://www.youtube.com/watch?v=abc",
+    url: "https://user:pass@www.youtube.com/watch?v=abc&token=secret-token#watch-later",
     title: "Minecraft farm tutorial",
     occurredAt: "2026-05-03T16:00:00.000Z",
     source: {
@@ -16,14 +17,30 @@ function event(): TabActivityEvent {
   };
 }
 
-function fakeClient(output: unknown) {
+type ParseResponse = Promise<{ output_parsed: unknown }>;
+type ParseMock = Mock<(request: Record<string, unknown>, options?: { signal?: AbortSignal }) => ParseResponse>;
+
+function fakeClient(output: unknown): {
+  responses: {
+    parse: ParseMock;
+  };
+} {
   return {
     responses: {
       parse: vi.fn(async () => ({
         output_parsed: output
-      }))
+      })) as ParseMock
     }
   };
+}
+
+function firstRequest(client: ReturnType<typeof fakeClient>) {
+  return client.responses.parse.mock.calls[0][0] as Record<string, unknown>;
+}
+
+function userPrompt(request: Record<string, unknown>): string {
+  const input = request.input as Array<{ role: string; content: string }>;
+  return input.find((message) => message.role === "user")?.content ?? "";
 }
 
 describe("createOpenAiClassifier", () => {
@@ -48,11 +65,49 @@ describe("createOpenAiClassifier", () => {
     expect(client.responses.parse).toHaveBeenCalledWith(
       expect.objectContaining({
         model: "gpt-5.4-nano",
+        store: false,
         input: expect.any(Array),
-        text: expect.any(Object)
+        text: expect.objectContaining({
+          format: expect.objectContaining({
+            strict: true,
+            schema: expect.objectContaining({
+              required: ["label", "score", "reasons"],
+              properties: expect.objectContaining({
+                label: expect.objectContaining({
+                  enum: ["aligned", "maybe_related", "drift"]
+                }),
+                score: expect.any(Object),
+                reasons: expect.any(Object)
+              })
+            })
+          })
+        })
       }),
       expect.any(Object)
     );
+    expect(firstRequest(client)).not.toHaveProperty("reasoning");
+  });
+
+  it("minimizes tab URLs before prompting", async () => {
+    const client = fakeClient({
+      label: "drift",
+      score: 0.82,
+      reasons: ["The active tab appears unrelated to the declared intent."]
+    });
+    const classifier = createOpenAiClassifier({ client, model: "gpt-5.4-nano" });
+
+    await classifier.classify({
+      intent: "Prepare frontend system design interview",
+      event: event()
+    });
+
+    const prompt = userPrompt(firstRequest(client));
+
+    expect(prompt).toContain("Tab URL: www.youtube.com/watch");
+    expect(prompt).not.toContain("user:pass");
+    expect(prompt).not.toContain("v=abc");
+    expect(prompt).not.toContain("token=secret-token");
+    expect(prompt).not.toContain("watch-later");
   });
 
   it("rejects invalid structured output", async () => {
