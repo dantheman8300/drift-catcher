@@ -4,8 +4,8 @@ Drift Catcher is a lightweight intent-aware Mac desktop companion and Chrome ext
 
 ## Requirements
 
-- Node.js
-- pnpm
+- Node.js >=20.19.0
+- pnpm 10.x, preferably Corepack-managed pnpm matching `packageManager` (`pnpm@10.0.0`)
 - Google Chrome
 - macOS for native notification verification
 
@@ -13,7 +13,10 @@ Drift Catcher is a lightweight intent-aware Mac desktop companion and Chrome ext
 
 ```bash
 pnpm install
+pnpm build
 ```
+
+Run `pnpm build` once after install to generate package outputs, including `packages/shared/dist`.
 
 ## Run Desktop App
 
@@ -49,7 +52,7 @@ In Chrome:
 
 ## Privacy Posture
 
-The extension sends only active tab URL, active tab title, activity kind, and timestamp to the local desktop app. It does not read page text, screenshots, keystrokes, forms, private messages, or arbitrary DOM content.
+The extension sends active tab URL, active tab title, activity kind, timestamp, generated event id, and source metadata (`browser` and `extensionVersion`) to the local desktop app. It does not read page text, screenshots, keystrokes, forms, private messages, or arbitrary DOM content.
 
 ## Deferred
 
