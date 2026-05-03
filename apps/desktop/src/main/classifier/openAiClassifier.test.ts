@@ -221,6 +221,35 @@ describe("createOpenAiClassifier", () => {
     expect(prompt).toContain("Tab URL: www.youtube.com");
   });
 
+  it("prompts that unrelated personal or admin portals are drift", async () => {
+    const client = fakeClient({
+      label: "drift",
+      score: 0.86,
+      reasons: ["A property owner portal is unrelated to coding interview practice."]
+    });
+    const classifier = createOpenAiClassifier({ client, model: "gpt-5.4-nano" });
+
+    await classifier.classify({
+      intent: "Practice coding interviews",
+      event: eventWithTitleAndUrl(
+        "AppFolio Owner Portal | Dashboard",
+        "https://bmbpropertymanagement.appfolio.com/oportal/dashboard"
+      )
+    });
+
+    const prompt = userPrompt(firstRequest(client));
+
+    expect(prompt).toContain("Do not invent hypothetical relevance.");
+    expect(prompt).toContain(
+      "A page is not maybe_related merely because it could theoretically contain notes, references, or materials for the intent."
+    );
+    expect(prompt).toContain(
+      "Personal admin portals, property management, banking, billing, insurance, benefits, payroll, healthcare, and owner dashboards are drift unless the title clearly supports the intent."
+    );
+    expect(prompt).toContain("Tab title: AppFolio Owner Portal | Dashboard");
+    expect(prompt).toContain("Tab URL: bmbpropertymanagement.appfolio.com");
+  });
+
   it("redacts unparseable tab URLs before prompting", async () => {
     const client = fakeClient({
       label: "drift",
