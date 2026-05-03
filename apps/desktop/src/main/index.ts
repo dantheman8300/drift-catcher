@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { heuristicClassifier } from "./classifier/heuristicClassifier";
 import { createElectronNotifier } from "./notifications/electronNotifier";
+import { startValidatedSession } from "./session/sessionIntent";
 import { createSessionService } from "./session/sessionService";
 import { createTabActivityServer } from "./ws/tabActivityServer";
 
@@ -92,9 +93,7 @@ async function stopTabServer(): Promise<void> {
 
 ipcMain.handle("app-state:get", () => sessionService.getState());
 
-ipcMain.handle("session:start", (_event, intent: unknown) => {
-  return sessionService.startSession(typeof intent === "string" ? intent : "");
-});
+ipcMain.handle("session:start", (_event, intent: unknown) => startValidatedSession(sessionService, intent));
 
 ipcMain.handle("session:stop", () => sessionService.stopSession());
 
