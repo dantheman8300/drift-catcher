@@ -127,7 +127,7 @@ describe("createClassifierProvider", () => {
 
       expect(result).toEqual({
         ...fallbackClassification,
-        reasons: ["fallback heuristic after cloud classifier error", ...fallbackClassification.reasons]
+        reasons: ["fallback heuristic after cloud classifier timeout", ...fallbackClassification.reasons]
       });
       expect(fallback).toHaveBeenCalledTimes(1);
     } finally {
@@ -213,6 +213,32 @@ describe("createClassifierProvider", () => {
     const result = await classifier.classify(input);
 
     expect(result).toEqual(fallbackClassification);
+    expect(fallback).toHaveBeenCalledTimes(1);
+    expect(cloud).not.toHaveBeenCalled();
+  });
+
+  it("uses fallback with an unknown-provider reason when the provider value is unsupported", async () => {
+    const cloud = vi.fn(async () => ({
+      label: "aligned" as const,
+      score: 0.9,
+      reasons: ["cloud result"]
+    }));
+    const fallback = vi.fn(async () => fallbackClassification);
+    const classifier = createClassifierProvider({
+      env: {
+        OPENAI_API_KEY: "test-key",
+        DRIFT_CLASSIFIER_PROVIDER: "opneai"
+      },
+      cloudClassifier: { classify: cloud },
+      fallbackClassifier: { classify: fallback }
+    });
+
+    const result = await classifier.classify(input);
+
+    expect(result).toEqual({
+      ...fallbackClassification,
+      reasons: ["unknown classifier provider: opneai", ...fallbackClassification.reasons]
+    });
     expect(fallback).toHaveBeenCalledTimes(1);
     expect(cloud).not.toHaveBeenCalled();
   });
