@@ -1,7 +1,7 @@
 import { app, BrowserWindow, ipcMain } from "electron";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { heuristicClassifier } from "./classifier/heuristicClassifier";
+import { createClassifierProvider } from "./classifier/providerFactory";
 import { createElectronNotifier } from "./notifications/electronNotifier";
 import { startValidatedSession } from "./session/sessionIntent";
 import { createSessionService } from "./session/sessionService";
@@ -10,8 +10,10 @@ import { createTabActivityServer } from "./ws/tabActivityServer";
 
 const distDir = fileURLToPath(new URL(".", import.meta.url));
 
+const classifier = createClassifierProvider();
+
 const sessionService = createSessionService({
-  classifier: heuristicClassifier.classify,
+  classifier: classifier.classify,
   notifier: createElectronNotifier(),
   now: () => new Date()
 });
