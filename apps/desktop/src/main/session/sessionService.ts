@@ -7,7 +7,7 @@ export interface Notifier {
 }
 
 export interface SessionServiceOptions {
-  classifier: (input: ClassifierInput) => DriftClassification;
+  classifier: (input: ClassifierInput, signal?: AbortSignal) => Promise<DriftClassification>;
   notifier: Notifier;
   now: () => Date;
   cooldownMs?: number;
@@ -21,7 +21,7 @@ export interface SessionService {
   startSession(intent: string): AppStateSnapshot;
   stopSession(): AppStateSnapshot;
   setSocketStatus(status: WebSocketStatus, error?: string | null): AppStateSnapshot;
-  handleTabActivity(event: TabActivityEvent): AppStateSnapshot;
+  handleTabActivity(event: TabActivityEvent): Promise<AppStateSnapshot>;
 }
 
 export function createSessionService(options: SessionServiceOptions): SessionService {
@@ -37,6 +37,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     lastNotificationAt: null,
     lastError: null
   };
+  let classificationRequestId = 0;
+  let activeClassificationController: AbortController | null = null;
 
   function emit(): void {
     for (const listener of listeners) listener(getState());
@@ -74,6 +76,9 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       return () => listeners.delete(listener);
     },
     startSession(intent) {
+      classificationRequestId += 1;
+      activeClassificationController?.abort();
+      activeClassificationController = null;
       notificationCooldowns.clear();
       return update({
         sessionActive: true,
@@ -85,6 +90,9 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       });
     },
     stopSession() {
+      classificationRequestId += 1;
+      activeClassificationController?.abort();
+      activeClassificationController = null;
       notificationCooldowns.clear();
       return update({
         sessionActive: false,
@@ -97,23 +105,52 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     setSocketStatus(status, error = null) {
       return update({ socketStatus: status, lastError: error });
     },
-    handleTabActivity(event) {
+    async handleTabActivity(event) {
       if (!state.sessionActive || state.intent.trim().length === 0) {
         return getState();
       }
 
-      const classification = options.classifier({ intent: state.intent, event });
+      activeClassificationController?.abort();
+      const requestId = classificationRequestId + 1;
+      classificationRequestId = requestId;
+      const intent = state.intent;
+      const activity = structuredClone(event);
+      const controller = new AbortController();
+      activeClassificationController = controller;
+
+      update({
+        currentActivity: structuredClone(activity),
+        lastError: null
+      });
+
+      let classification: DriftClassification;
+      try {
+        classification = await options.classifier({ intent, event: activity }, controller.signal);
+      } catch (error) {
+        if (controller.signal.aborted) return getState();
+        return update({ lastError: error instanceof Error ? error.message : String(error) });
+      }
+
+      if (
+        !state.sessionActive ||
+        requestId !== classificationRequestId ||
+        state.intent !== intent ||
+        state.currentActivity?.id !== activity.id ||
+        state.currentActivity.url !== activity.url
+      ) {
+        return getState();
+      }
+
       const next: Partial<AppStateSnapshot> = {
-        currentActivity: structuredClone(event),
         latestClassification: structuredClone(classification),
         lastError: null
       };
 
       if (classification.label === "drift") {
         const at = options.now();
-        if (canNotify(event, at)) {
-          options.notifier.notifyDrift({ intent: state.intent, event, classification });
-          rememberNotification(event, at);
+        if (canNotify(activity, at)) {
+          options.notifier.notifyDrift({ intent, event: activity, classification });
+          rememberNotification(activity, at);
           next.lastNotificationAt = at.toISOString();
         }
       }
