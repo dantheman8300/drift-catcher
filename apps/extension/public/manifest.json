@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Drift Catcher",
+  "description": "Streams active tab title and URL to the local Drift Catcher desktop app.",
+  "version": "0.0.1",
+  "permissions": ["storage", "tabs"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Drift Catcher"
+  }
+}

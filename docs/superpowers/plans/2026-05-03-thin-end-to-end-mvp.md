@@ -76,9 +76,12 @@ Write `package.json`:
     "test": "pnpm -r run test",
     "typecheck": "pnpm -r run typecheck"
   },
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "devDependencies": {
-    "typescript": "latest",
-    "vitest": "latest"
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.5"
   }
 }
 ```
@@ -107,6 +110,10 @@ Write `tsconfig.base.json`:
     "forceConsistentCasingInFileNames": true,
     "module": "ESNext",
     "moduleResolution": "Bundler",
+    "baseUrl": ".",
+    "paths": {
+      "@drift-catcher/shared": ["packages/shared/src/index.ts"]
+    },
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true
@@ -138,8 +145,8 @@ Write `packages/shared/package.json`:
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "typescript": "latest",
-    "vitest": "latest"
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.5"
   }
 }
 ```
@@ -161,21 +168,21 @@ Write `apps/desktop/package.json`:
   },
   "dependencies": {
     "@drift-catcher/shared": "workspace:*",
-    "@vitejs/plugin-react": "latest",
-    "react": "latest",
-    "react-dom": "latest",
-    "ws": "latest"
+    "react": "^19.2.5",
+    "react-dom": "^19.2.5",
+    "ws": "^8.20.0"
   },
   "devDependencies": {
-    "@types/node": "latest",
-    "@types/react": "latest",
-    "@types/react-dom": "latest",
-    "@types/ws": "latest",
-    "electron": "latest",
-    "electron-vite": "latest",
-    "typescript": "latest",
-    "vite": "latest",
-    "vitest": "latest"
+    "@types/node": "^24.10.1",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@types/ws": "^8.18.1",
+    "@vitejs/plugin-react": "^5.1.2",
+    "electron": "^41.5.0",
+    "electron-vite": "^5.0.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.2.7",
+    "vitest": "^4.1.5"
   }
 }
 ```
@@ -195,17 +202,17 @@ Write `apps/extension/package.json`:
   },
   "dependencies": {
     "@drift-catcher/shared": "workspace:*",
-    "@vitejs/plugin-react": "latest",
-    "react": "latest",
-    "react-dom": "latest"
+    "react": "^19.2.5",
+    "react-dom": "^19.2.5"
   },
   "devDependencies": {
-    "@types/chrome": "latest",
-    "@types/react": "latest",
-    "@types/react-dom": "latest",
-    "typescript": "latest",
-    "vite": "latest",
-    "vitest": "latest"
+    "@types/chrome": "^0.1.40",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.1.2",
+    "typescript": "^5.9.3",
+    "vite": "^7.2.7",
+    "vitest": "^4.1.5"
   }
 }
 ```
@@ -618,6 +625,7 @@ describe("classifyWithHeuristic", () => {
 
     expect(result.label).toBe("aligned");
     expect(result.score).toBeGreaterThanOrEqual(0.7);
+    expect(result.reasons).toContain("strong title or URL overlap with intent");
   });
 
   it("classifies ambiguous work tools as maybe related", () => {
@@ -630,6 +638,8 @@ describe("classifyWithHeuristic", () => {
     });
 
     expect(result.label).toBe("maybe_related");
+    expect(result.score).toBe(0.45);
+    expect(result.reasons).toContain("ambiguous work-adjacent host");
   });
 
   it("classifies unrelated distracting pages as drift", () => {
@@ -643,6 +653,18 @@ describe("classifyWithHeuristic", () => {
 
     expect(result.label).toBe("drift");
     expect(result.reasons).toContain("distracting host with no intent overlap");
+  });
+
+  it("does not classify a short intent with one distracting-page overlap as aligned", () => {
+    const result = classifyWithHeuristic({
+      intent: "design",
+      event: event({
+        url: "https://www.youtube.com/watch?v=def456",
+        title: "Design compilation trailer"
+      })
+    });
+
+    expect(result.label).not.toBe("aligned");
   });
 });
 ```
@@ -763,13 +785,12 @@ export function classifyWithHeuristic(input: ClassifierInput): DriftClassificati
   const contentTokens = tokenize(`${input.event.title} ${urlText(input.event.url)}`);
   const titleTokens = tokenize(input.event.title);
   const overlap = countOverlap(intentTokens, contentTokens);
-  const overlapRatio = intentTokens.size === 0 ? 0 : overlap / intentTokens.size;
   const isWorkAdjacent = WORK_ADJACENT_HOSTS.has(host);
   const isDistractingHost = DISTRACTING_HOSTS.has(host);
   const hasDistractingTitle = [...titleTokens].some((token) => DISTRACTING_TITLE_TERMS.has(token));
   const reasons: string[] = [];
 
-  if (overlap >= 2 || overlapRatio >= 0.45) {
+  if (overlap >= 2) {
     reasons.push("strong title or URL overlap with intent");
     return { label: "aligned", score: 0.85, reasons };
   }
