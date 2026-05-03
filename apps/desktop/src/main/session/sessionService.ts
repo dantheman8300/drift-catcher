@@ -39,8 +39,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   };
 
   function emit(): void {
-    const snapshot = getState();
-    for (const listener of listeners) listener(snapshot);
+    for (const listener of listeners) listener(getState());
   }
 
   function getState(): AppStateSnapshot {
@@ -75,10 +74,13 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       return () => listeners.delete(listener);
     },
     startSession(intent) {
+      notificationCooldowns.clear();
       return update({
         sessionActive: true,
         intent: intent.trim(),
+        currentActivity: null,
         latestClassification: null,
+        lastNotificationAt: null,
         lastError: null
       });
     },

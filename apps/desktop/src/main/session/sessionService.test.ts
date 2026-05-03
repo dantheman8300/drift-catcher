@@ -67,4 +67,46 @@ describe("createSessionService", () => {
 
     expect(notifier.notifyDrift).toHaveBeenCalledTimes(2);
   });
+
+  it("isolates emitted snapshots between listeners", () => {
+    const classifier = vi.fn(() => drift);
+    const notifier = { notifyDrift: vi.fn() };
+    const service = createSessionService({ classifier, notifier, now: () => new Date("2026-05-03T16:00:00.000Z") });
+    const listenerBIntents: string[] = [];
+
+    service.subscribe((snapshot) => {
+      snapshot.intent = "mutated by listener A";
+    });
+    service.subscribe((snapshot) => {
+      listenerBIntents.push(snapshot.intent);
+    });
+
+    service.startSession("Prepare frontend system design interview");
+
+    expect(listenerBIntents).toContain("Prepare frontend system design interview");
+    expect(listenerBIntents).not.toContain("mutated by listener A");
+  });
+
+  it("resets per-session fields and cooldowns when starting a replacement session", () => {
+    const classifier = vi.fn(() => drift);
+    const notifier = { notifyDrift: vi.fn() };
+    const service = createSessionService({
+      classifier,
+      notifier,
+      now: () => new Date("2026-05-03T16:00:00.000Z"),
+      cooldownMs: 120_000
+    });
+
+    service.startSession("Prepare frontend system design interview");
+    service.handleTabActivity(event("https://www.youtube.com/watch?v=abc"));
+    service.startSession("Write the project README");
+
+    expect(service.getState().currentActivity).toBeNull();
+    expect(service.getState().latestClassification).toBeNull();
+    expect(service.getState().lastNotificationAt).toBeNull();
+
+    service.handleTabActivity(event("https://www.youtube.com/watch?v=def"));
+
+    expect(notifier.notifyDrift).toHaveBeenCalledTimes(2);
+  });
 });
