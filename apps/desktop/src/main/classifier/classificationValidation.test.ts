@@ -30,6 +30,20 @@ describe("parseDriftClassification", () => {
     });
   });
 
+  it("ignores invalid reasons after the first three", () => {
+    const result = parseDriftClassification({
+      label: "drift",
+      score: 0.9,
+      reasons: ["one", "two", "three", ""]
+    });
+
+    expect(result).toEqual({
+      label: "drift",
+      score: 0.9,
+      reasons: ["one", "two", "three"]
+    });
+  });
+
   it("rejects invalid labels", () => {
     expect(() =>
       parseDriftClassification({

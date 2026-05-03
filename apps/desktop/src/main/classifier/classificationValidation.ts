@@ -25,17 +25,19 @@ export function parseDriftClassification(value: unknown): DriftClassification {
     throw new Error("classification.score must be a finite number");
   }
 
-  if (
-    !Array.isArray(value.reasons) ||
-    value.reasons.length < 1 ||
-    !value.reasons.every((reason) => typeof reason === "string" && reason.trim().length > 0)
-  ) {
+  if (!Array.isArray(value.reasons) || value.reasons.length < 1) {
+    throw new Error("classification.reasons must contain one to three strings");
+  }
+
+  const reasons = value.reasons.slice(0, 3);
+
+  if (!reasons.every((reason) => typeof reason === "string" && reason.trim().length > 0)) {
     throw new Error("classification.reasons must contain one to three strings");
   }
 
   return {
     label: value.label as DriftClassificationLabel,
     score: clampScore(value.score),
-    reasons: value.reasons.slice(0, 3).map((reason) => reason.trim())
+    reasons: reasons.map((reason) => reason.trim())
   };
 }
