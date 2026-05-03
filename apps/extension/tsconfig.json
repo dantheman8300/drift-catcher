@@ -1,6 +1,7 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
+    "jsx": "react-jsx",
     "types": ["chrome", "vitest/globals"]
   },
   "include": ["src", "vite.config.ts"]
