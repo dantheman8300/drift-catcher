@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@drift-catcher/shared": "workspace:*",
+    "openai": "^6.35.0",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
     "ws": "^8.20.0"
