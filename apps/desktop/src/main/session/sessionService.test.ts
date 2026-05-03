@@ -357,4 +357,76 @@ describe("createSessionService", () => {
       vi.useRealTimers();
     }
   });
+
+  it("resolves an in-flight classification request when the session stops", async () => {
+    vi.useFakeTimers();
+    try {
+      const classifier = vi.fn(() => new Promise<DriftClassification>(() => {}));
+      const notifier = { notifyDrift: vi.fn() };
+      const service = createSessionService({
+        classifier,
+        notifier,
+        now: () => new Date("2026-05-03T16:00:00.000Z"),
+        classificationDebounceMs: 400
+      });
+
+      service.startSession("Prepare frontend system design interview");
+      const request = service.handleTabActivity(event());
+      await vi.advanceTimersByTimeAsync(400);
+      expect(classifier).toHaveBeenCalledTimes(1);
+
+      const stopped = service.stopSession();
+      await Promise.resolve();
+      const resolved = await Promise.race([request, Promise.resolve("pending" as const)]);
+
+      expect(resolved).toEqual(stopped);
+      expect(notifier.notifyDrift).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("resolves an in-flight classification request when a newer tab starts classification", async () => {
+    vi.useFakeTimers();
+    try {
+      const classifier = vi
+        .fn<(input: { intent: string; event: TabActivityEvent }, signal?: AbortSignal) => Promise<DriftClassification>>()
+        .mockReturnValueOnce(new Promise<DriftClassification>(() => {}))
+        .mockResolvedValueOnce(aligned);
+      const notifier = { notifyDrift: vi.fn() };
+      const service = createSessionService({
+        classifier,
+        notifier,
+        now: () => new Date("2026-05-03T16:00:00.000Z"),
+        classificationDebounceMs: 400
+      });
+
+      service.startSession("Prepare frontend system design interview");
+      const oldRequest = service.handleTabActivity(event("https://www.youtube.com/watch?v=abc"));
+      await vi.advanceTimersByTimeAsync(400);
+      expect(classifier).toHaveBeenCalledTimes(1);
+
+      const newRequest = service.handleTabActivity({
+        ...event("https://developer.mozilla.org/en-US/docs/Web/CSS"),
+        id: "evt-2",
+        title: "CSS layout documentation"
+      });
+      await Promise.resolve();
+      const oldResolved = await Promise.race([oldRequest, Promise.resolve("pending" as const)]);
+
+      expect(oldResolved).toMatchObject({
+        currentActivity: expect.objectContaining({ id: "evt-2" }),
+        latestClassification: null
+      });
+
+      await vi.advanceTimersByTimeAsync(400);
+      await newRequest;
+
+      expect(classifier).toHaveBeenCalledTimes(2);
+      expect(service.getState().latestClassification?.label).toBe("aligned");
+      expect(notifier.notifyDrift).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

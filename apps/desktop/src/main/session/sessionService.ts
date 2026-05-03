@@ -43,6 +43,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   let activeClassificationController: AbortController | null = null;
   let debounceTimer: ReturnType<typeof setTimeout> | null = null;
   let pendingDebounceResolve: ((state: AppStateSnapshot) => void) | null = null;
+  let activeClassificationResolve: ((state: AppStateSnapshot) => void) | null = null;
 
   function emit(): void {
     for (const listener of listeners) listener(getState());
@@ -76,6 +77,12 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     }
     const resolve = pendingDebounceResolve;
     pendingDebounceResolve = null;
+    return resolve;
+  }
+
+  function takeActiveClassificationResolve(): ((state: AppStateSnapshot) => void) | null {
+    const resolve = activeClassificationResolve;
+    activeClassificationResolve = null;
     return resolve;
   }
 
@@ -144,6 +151,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     startSession(intent) {
       classificationRequestId += 1;
       const resolvePendingDebounce = takePendingDebounceResolve();
+      const resolveActiveClassification = takeActiveClassificationResolve();
       activeClassificationController?.abort();
       activeClassificationController = null;
       notificationCooldowns.clear();
@@ -156,11 +164,13 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         lastError: null
       });
       resolvePendingDebounce?.(snapshot);
+      resolveActiveClassification?.(snapshot);
       return snapshot;
     },
     stopSession() {
       classificationRequestId += 1;
       const resolvePendingDebounce = takePendingDebounceResolve();
+      const resolveActiveClassification = takeActiveClassificationResolve();
       activeClassificationController?.abort();
       activeClassificationController = null;
       notificationCooldowns.clear();
@@ -172,6 +182,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         lastNotificationAt: null
       });
       resolvePendingDebounce?.(snapshot);
+      resolveActiveClassification?.(snapshot);
       return snapshot;
     },
     setSocketStatus(status, error = null) {
@@ -182,6 +193,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         return getState();
       }
 
+      const resolveActiveClassification = takeActiveClassificationResolve();
       activeClassificationController?.abort();
       const requestId = classificationRequestId + 1;
       classificationRequestId = requestId;
@@ -190,10 +202,11 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       const controller = new AbortController();
       activeClassificationController = controller;
 
-      update({
+      const snapshot = update({
         currentActivity: structuredClone(activity),
         lastError: null
       });
+      resolveActiveClassification?.(snapshot);
 
       clearPendingDebounce();
 
@@ -202,7 +215,12 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         debounceTimer = setTimeout(() => {
           debounceTimer = null;
           pendingDebounceResolve = null;
-          void classifyFreshActivity(requestId, intent, activity, controller).then(resolve);
+          activeClassificationResolve = resolve;
+          void classifyFreshActivity(requestId, intent, activity, controller).then((snapshot) => {
+            if (activeClassificationResolve !== resolve) return;
+            activeClassificationResolve = null;
+            resolve(snapshot);
+          });
         }, classificationDebounceMs);
       });
     }
