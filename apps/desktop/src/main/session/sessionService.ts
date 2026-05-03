@@ -11,6 +11,7 @@ export interface SessionServiceOptions {
   notifier: Notifier;
   now: () => Date;
   cooldownMs?: number;
+  classificationDebounceMs?: number;
 }
 
 type Listener = (state: AppStateSnapshot) => void;
@@ -26,6 +27,7 @@ export interface SessionService {
 
 export function createSessionService(options: SessionServiceOptions): SessionService {
   const cooldownMs = options.cooldownMs ?? 120_000;
+  const classificationDebounceMs = options.classificationDebounceMs ?? 400;
   const listeners = new Set<Listener>();
   const notificationCooldowns = new Map<string, number>();
   let state: AppStateSnapshot = {
@@ -39,6 +41,8 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
   };
   let classificationRequestId = 0;
   let activeClassificationController: AbortController | null = null;
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let pendingDebounceResolve: ((state: AppStateSnapshot) => void) | null = null;
 
   function emit(): void {
     for (const listener of listeners) listener(getState());
@@ -52,6 +56,17 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     state = { ...state, ...next };
     emit();
     return getState();
+  }
+
+  function clearPendingDebounce(snapshot = getState()): void {
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    if (pendingDebounceResolve) {
+      pendingDebounceResolve(snapshot);
+      pendingDebounceResolve = null;
+    }
   }
 
   function notificationKey(event: TabActivityEvent): string {
@@ -68,6 +83,47 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     notificationCooldowns.set(notificationKey(event), at.getTime());
   }
 
+  async function classifyFreshActivity(
+    requestId: number,
+    intent: string,
+    activity: TabActivityEvent,
+    controller: AbortController
+  ): Promise<AppStateSnapshot> {
+    let classification: DriftClassification;
+    try {
+      classification = await options.classifier({ intent, event: activity }, controller.signal);
+    } catch (error) {
+      if (controller.signal.aborted) return getState();
+      return update({ lastError: error instanceof Error ? error.message : String(error) });
+    }
+
+    if (
+      !state.sessionActive ||
+      requestId !== classificationRequestId ||
+      state.intent !== intent ||
+      state.currentActivity?.id !== activity.id ||
+      state.currentActivity.url !== activity.url
+    ) {
+      return getState();
+    }
+
+    const next: Partial<AppStateSnapshot> = {
+      latestClassification: structuredClone(classification),
+      lastError: null
+    };
+
+    if (classification.label === "drift") {
+      const at = options.now();
+      if (canNotify(activity, at)) {
+        options.notifier.notifyDrift({ intent, event: activity, classification });
+        rememberNotification(activity, at);
+        next.lastNotificationAt = at.toISOString();
+      }
+    }
+
+    return update(next);
+  }
+
   return {
     getState,
     subscribe(listener) {
@@ -77,6 +133,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     },
     startSession(intent) {
       classificationRequestId += 1;
+      clearPendingDebounce();
       activeClassificationController?.abort();
       activeClassificationController = null;
       notificationCooldowns.clear();
@@ -91,6 +148,7 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     },
     stopSession() {
       classificationRequestId += 1;
+      clearPendingDebounce();
       activeClassificationController?.abort();
       activeClassificationController = null;
       notificationCooldowns.clear();
@@ -123,39 +181,16 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         lastError: null
       });
 
-      let classification: DriftClassification;
-      try {
-        classification = await options.classifier({ intent, event: activity }, controller.signal);
-      } catch (error) {
-        if (controller.signal.aborted) return getState();
-        return update({ lastError: error instanceof Error ? error.message : String(error) });
-      }
+      clearPendingDebounce();
 
-      if (
-        !state.sessionActive ||
-        requestId !== classificationRequestId ||
-        state.intent !== intent ||
-        state.currentActivity?.id !== activity.id ||
-        state.currentActivity.url !== activity.url
-      ) {
-        return getState();
-      }
-
-      const next: Partial<AppStateSnapshot> = {
-        latestClassification: structuredClone(classification),
-        lastError: null
-      };
-
-      if (classification.label === "drift") {
-        const at = options.now();
-        if (canNotify(activity, at)) {
-          options.notifier.notifyDrift({ intent, event: activity, classification });
-          rememberNotification(activity, at);
-          next.lastNotificationAt = at.toISOString();
-        }
-      }
-
-      return update(next);
+      return new Promise<AppStateSnapshot>((resolve) => {
+        pendingDebounceResolve = resolve;
+        debounceTimer = setTimeout(() => {
+          debounceTimer = null;
+          pendingDebounceResolve = null;
+          void classifyFreshActivity(requestId, intent, activity, controller).then(resolve);
+        }, classificationDebounceMs);
+      });
     }
   };
 }

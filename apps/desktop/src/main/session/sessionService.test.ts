@@ -167,6 +167,41 @@ describe("createSessionService", () => {
     expect(service.getState().latestClassification?.reasons).toEqual(["original reason"]);
   });
 
+  it("debounces classification for rapid tab changes", async () => {
+    vi.useFakeTimers();
+    try {
+      const classifier = vi.fn<
+        (input: { intent: string; event: TabActivityEvent }, signal?: AbortSignal) => Promise<DriftClassification>
+      >(async () => aligned);
+      const notifier = { notifyDrift: vi.fn() };
+      const service = createSessionService({
+        classifier,
+        notifier,
+        now: () => new Date("2026-05-03T16:00:00.000Z"),
+        classificationDebounceMs: 400
+      });
+
+      service.startSession("Prepare frontend system design interview");
+      const first = service.handleTabActivity(event("https://www.youtube.com/watch?v=abc"));
+      const second = service.handleTabActivity({
+        ...event("https://developer.mozilla.org/en-US/docs/Web/CSS"),
+        id: "evt-2",
+        title: "CSS layout documentation"
+      });
+
+      await vi.advanceTimersByTimeAsync(399);
+      expect(classifier).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      await Promise.all([first, second]);
+
+      expect(classifier).toHaveBeenCalledTimes(1);
+      expect(classifier.mock.calls[0][0].event.id).toBe("evt-2");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   function deferred<T>(): {
     promise: Promise<T>;
     resolve: (value: T) => void;
@@ -179,28 +214,36 @@ describe("createSessionService", () => {
   }
 
   it("does not notify when an old drift result returns after a newer aligned tab", async () => {
-    const first = deferred<DriftClassification>();
-    const classifier = vi
-      .fn<(input: { intent: string; event: TabActivityEvent }, signal?: AbortSignal) => Promise<DriftClassification>>()
-      .mockReturnValueOnce(first.promise)
-      .mockResolvedValueOnce(aligned);
-    const notifier = { notifyDrift: vi.fn() };
-    const service = createSessionService({ classifier, notifier, now: () => new Date("2026-05-03T16:00:00.000Z") });
+    vi.useFakeTimers();
+    try {
+      const first = deferred<DriftClassification>();
+      const classifier = vi
+        .fn<(input: { intent: string; event: TabActivityEvent }, signal?: AbortSignal) => Promise<DriftClassification>>()
+        .mockReturnValueOnce(first.promise)
+        .mockResolvedValueOnce(aligned);
+      const notifier = { notifyDrift: vi.fn() };
+      const service = createSessionService({ classifier, notifier, now: () => new Date("2026-05-03T16:00:00.000Z") });
 
-    service.startSession("Prepare frontend system design interview");
-    const oldRequest = service.handleTabActivity(event("https://www.youtube.com/watch?v=abc"));
-    await service.handleTabActivity({
-      ...event("https://developer.mozilla.org/en-US/docs/Web/CSS"),
-      id: "evt-2",
-      title: "CSS layout documentation"
-    });
+      service.startSession("Prepare frontend system design interview");
+      const oldRequest = service.handleTabActivity(event("https://www.youtube.com/watch?v=abc"));
+      await vi.advanceTimersByTimeAsync(400);
+      const newRequest = service.handleTabActivity({
+        ...event("https://developer.mozilla.org/en-US/docs/Web/CSS"),
+        id: "evt-2",
+        title: "CSS layout documentation"
+      });
+      await vi.advanceTimersByTimeAsync(400);
+      await newRequest;
 
-    first.resolve(drift);
-    await oldRequest;
+      first.resolve(drift);
+      await oldRequest;
 
-    expect(notifier.notifyDrift).not.toHaveBeenCalled();
-    expect(service.getState().currentActivity?.id).toBe("evt-2");
-    expect(service.getState().latestClassification?.label).toBe("aligned");
+      expect(notifier.notifyDrift).not.toHaveBeenCalled();
+      expect(service.getState().currentActivity?.id).toBe("evt-2");
+      expect(service.getState().latestClassification?.label).toBe("aligned");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("does not apply a classification result after the session stops", async () => {
