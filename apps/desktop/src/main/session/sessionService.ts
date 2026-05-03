@@ -69,6 +69,16 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     }
   }
 
+  function takePendingDebounceResolve(): ((state: AppStateSnapshot) => void) | null {
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    const resolve = pendingDebounceResolve;
+    pendingDebounceResolve = null;
+    return resolve;
+  }
+
   function notificationKey(event: TabActivityEvent): string {
     return normalizeHost(event.url) || event.url;
   }
@@ -133,11 +143,11 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
     },
     startSession(intent) {
       classificationRequestId += 1;
-      clearPendingDebounce();
+      const resolvePendingDebounce = takePendingDebounceResolve();
       activeClassificationController?.abort();
       activeClassificationController = null;
       notificationCooldowns.clear();
-      return update({
+      const snapshot = update({
         sessionActive: true,
         intent: intent.trim(),
         currentActivity: null,
@@ -145,20 +155,24 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
         lastNotificationAt: null,
         lastError: null
       });
+      resolvePendingDebounce?.(snapshot);
+      return snapshot;
     },
     stopSession() {
       classificationRequestId += 1;
-      clearPendingDebounce();
+      const resolvePendingDebounce = takePendingDebounceResolve();
       activeClassificationController?.abort();
       activeClassificationController = null;
       notificationCooldowns.clear();
-      return update({
+      const snapshot = update({
         sessionActive: false,
         intent: "",
         currentActivity: null,
         latestClassification: null,
         lastNotificationAt: null
       });
+      resolvePendingDebounce?.(snapshot);
+      return snapshot;
     },
     setSocketStatus(status, error = null) {
       return update({ socketStatus: status, lastError: error });

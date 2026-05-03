@@ -32,7 +32,12 @@ describe("createSessionService", () => {
   it("ignores tab activity while inactive", () => {
     const classifier = vi.fn(async () => drift);
     const notifier = { notifyDrift: vi.fn() };
-    const service = createSessionService({ classifier, notifier, now: () => new Date("2026-05-03T16:00:00.000Z") });
+    const service = createSessionService({
+      classifier,
+      notifier,
+      now: () => new Date("2026-05-03T16:00:00.000Z"),
+      classificationDebounceMs: 0
+    });
 
     service.handleTabActivity(event());
 
@@ -44,7 +49,12 @@ describe("createSessionService", () => {
   it("classifies active session events and notifies on drift", async () => {
     const classifier = vi.fn(async () => drift);
     const notifier = { notifyDrift: vi.fn() };
-    const service = createSessionService({ classifier, notifier, now: () => new Date("2026-05-03T16:00:00.000Z") });
+    const service = createSessionService({
+      classifier,
+      notifier,
+      now: () => new Date("2026-05-03T16:00:00.000Z"),
+      classificationDebounceMs: 0
+    });
 
     service.startSession("Prepare frontend system design interview");
     await service.handleTabActivity(event());
@@ -64,7 +74,12 @@ describe("createSessionService", () => {
   it("does not notify for aligned classifications", async () => {
     const classifier = vi.fn(async () => aligned);
     const notifier = { notifyDrift: vi.fn() };
-    const service = createSessionService({ classifier, notifier, now: () => new Date("2026-05-03T16:00:00.000Z") });
+    const service = createSessionService({
+      classifier,
+      notifier,
+      now: () => new Date("2026-05-03T16:00:00.000Z"),
+      classificationDebounceMs: 0
+    });
 
     service.startSession("Prepare frontend system design interview");
     await service.handleTabActivity(event());
@@ -77,7 +92,13 @@ describe("createSessionService", () => {
     const classifier = vi.fn(async () => drift);
     const notifier = { notifyDrift: vi.fn() };
     let now = new Date("2026-05-03T16:00:00.000Z");
-    const service = createSessionService({ classifier, notifier, now: () => now, cooldownMs: 120_000 });
+    const service = createSessionService({
+      classifier,
+      notifier,
+      now: () => now,
+      cooldownMs: 120_000,
+      classificationDebounceMs: 0
+    });
 
     service.startSession("Prepare frontend system design interview");
     await service.handleTabActivity(event("https://www.youtube.com/watch?v=abc"));
@@ -115,7 +136,8 @@ describe("createSessionService", () => {
       classifier,
       notifier,
       now: () => new Date("2026-05-03T16:00:00.000Z"),
-      cooldownMs: 120_000
+      cooldownMs: 120_000,
+      classificationDebounceMs: 0
     });
 
     service.startSession("Prepare frontend system design interview");
@@ -134,7 +156,12 @@ describe("createSessionService", () => {
   it("clears per-session state when stopping a session", async () => {
     const classifier = vi.fn(async () => drift);
     const notifier = { notifyDrift: vi.fn() };
-    const service = createSessionService({ classifier, notifier, now: () => new Date("2026-05-03T16:00:00.000Z") });
+    const service = createSessionService({
+      classifier,
+      notifier,
+      now: () => new Date("2026-05-03T16:00:00.000Z"),
+      classificationDebounceMs: 0
+    });
 
     service.startSession("Prepare frontend system design interview");
     await service.handleTabActivity(event());
@@ -156,7 +183,12 @@ describe("createSessionService", () => {
     };
     const classifier = vi.fn(async () => mutableClassification);
     const notifier = { notifyDrift: vi.fn() };
-    const service = createSessionService({ classifier, notifier, now: () => new Date("2026-05-03T16:00:00.000Z") });
+    const service = createSessionService({
+      classifier,
+      notifier,
+      now: () => new Date("2026-05-03T16:00:00.000Z"),
+      classificationDebounceMs: 0
+    });
 
     service.startSession("Prepare frontend system design interview");
     await service.handleTabActivity(mutableEvent);
@@ -202,6 +234,50 @@ describe("createSessionService", () => {
     }
   });
 
+  it("resolves a pending debounced activity with the stopped session snapshot", async () => {
+    const classifier = vi.fn(async () => aligned);
+    const notifier = { notifyDrift: vi.fn() };
+    const service = createSessionService({
+      classifier,
+      notifier,
+      now: () => new Date("2026-05-03T16:00:00.000Z"),
+      classificationDebounceMs: 400
+    });
+
+    service.startSession("Prepare frontend system design interview");
+    const request = service.handleTabActivity(event());
+    const stopped = service.stopSession();
+    const resolved = await request;
+
+    expect(resolved).toEqual(stopped);
+    expect(resolved.sessionActive).toBe(false);
+    expect(resolved.intent).toBe("");
+    expect(resolved.currentActivity).toBeNull();
+    expect(classifier).not.toHaveBeenCalled();
+  });
+
+  it("resolves a pending debounced activity with the replacement session snapshot", async () => {
+    const classifier = vi.fn(async () => aligned);
+    const notifier = { notifyDrift: vi.fn() };
+    const service = createSessionService({
+      classifier,
+      notifier,
+      now: () => new Date("2026-05-03T16:00:00.000Z"),
+      classificationDebounceMs: 400
+    });
+
+    service.startSession("Prepare frontend system design interview");
+    const request = service.handleTabActivity(event());
+    const replacement = service.startSession("Write the project README");
+    const resolved = await request;
+
+    expect(resolved).toEqual(replacement);
+    expect(resolved.sessionActive).toBe(true);
+    expect(resolved.intent).toBe("Write the project README");
+    expect(resolved.currentActivity).toBeNull();
+    expect(classifier).not.toHaveBeenCalled();
+  });
+
   function deferred<T>(): {
     promise: Promise<T>;
     resolve: (value: T) => void;
@@ -222,7 +298,12 @@ describe("createSessionService", () => {
         .mockReturnValueOnce(first.promise)
         .mockResolvedValueOnce(aligned);
       const notifier = { notifyDrift: vi.fn() };
-      const service = createSessionService({ classifier, notifier, now: () => new Date("2026-05-03T16:00:00.000Z") });
+      const service = createSessionService({
+        classifier,
+        notifier,
+        now: () => new Date("2026-05-03T16:00:00.000Z"),
+        classificationDebounceMs: 400
+      });
 
       service.startSession("Prepare frontend system design interview");
       const oldRequest = service.handleTabActivity(event("https://www.youtube.com/watch?v=abc"));
@@ -247,20 +328,33 @@ describe("createSessionService", () => {
   });
 
   it("does not apply a classification result after the session stops", async () => {
-    const pending = deferred<DriftClassification>();
-    const classifier = vi.fn(async () => pending.promise);
-    const notifier = { notifyDrift: vi.fn() };
-    const service = createSessionService({ classifier, notifier, now: () => new Date("2026-05-03T16:00:00.000Z") });
+    vi.useFakeTimers();
+    try {
+      const pending = deferred<DriftClassification>();
+      const classifier = vi.fn(async () => pending.promise);
+      const notifier = { notifyDrift: vi.fn() };
+      const service = createSessionService({
+        classifier,
+        notifier,
+        now: () => new Date("2026-05-03T16:00:00.000Z"),
+        classificationDebounceMs: 400
+      });
 
-    service.startSession("Prepare frontend system design interview");
-    const request = service.handleTabActivity(event());
-    service.stopSession();
+      service.startSession("Prepare frontend system design interview");
+      const request = service.handleTabActivity(event());
+      await vi.advanceTimersByTimeAsync(400);
+      expect(classifier).toHaveBeenCalledTimes(1);
 
-    pending.resolve(drift);
-    await request;
+      service.stopSession();
 
-    expect(notifier.notifyDrift).not.toHaveBeenCalled();
-    expect(service.getState().sessionActive).toBe(false);
-    expect(service.getState().latestClassification).toBeNull();
+      pending.resolve(drift);
+      await request;
+
+      expect(notifier.notifyDrift).not.toHaveBeenCalled();
+      expect(service.getState().sessionActive).toBe(false);
+      expect(service.getState().latestClassification).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
