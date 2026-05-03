@@ -29,15 +29,20 @@ function minimizeUrl(url: string): string {
 function classificationPrompt(input: ClassifierInput): string {
   return [
     "Classify whether the active browser tab supports the user's current focus intent.",
+    "The goal is a gentle common-sense nudge only when the tab is an obvious distraction.",
+    "Do not investigate weak evidence or try to prove a tab is unrelated.",
     "",
     `Intent: ${input.intent}`,
     `Tab title: ${input.event.title || "(empty)"}`,
     `Tab URL: ${minimizeUrl(input.event.url)}`,
     "",
-    "Use aligned when the tab directly supports the intent.",
-    "Use maybe_related when the tab may be a work tool, docs, search, AI chat, source control, or otherwise plausibly useful.",
-    "Use drift when the tab is clearly unrelated entertainment, social, shopping, news, or another off-task page.",
-    "Prefer maybe_related when evidence is insufficient.",
+    "Use aligned when the tab clearly supports the intent.",
+    "Use maybe_related when the tab may support the intent or evidence is insufficient.",
+    "Use drift only when the tab is clearly unrelated entertainment, games, social/chat, shopping, HR/admin, personal finance, unrelated news, or another obvious off-task page.",
+    "Do not use drift just because there is no obvious keyword overlap.",
+    "New tabs, blank tabs, generic browser pages, search, docs, source control, AI chat, and work tools should be maybe_related unless there is clear off-task evidence.",
+    "YouTube or media pages can be aligned or maybe_related when the title plausibly supports the intent.",
+    "Use maybe_related when evidence is insufficient.",
     "Do not moralize, shame, or infer sensitive traits."
   ].join("\n");
 }

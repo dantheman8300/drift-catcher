@@ -27,42 +27,28 @@ function event(): TabActivityEvent {
   };
 }
 
-const fallbackClassification: DriftClassification = {
-  label: "drift",
-  score: 0.82,
-  reasons: ["distracting host with no intent overlap"]
-};
-
 const input = {
   intent: "Prepare frontend system design interview",
   event: event()
 };
 
 describe("createClassifierProvider", () => {
-  it("uses the fallback classifier when no OpenAI key is configured", async () => {
-    const fallback = vi.fn(async () => fallbackClassification);
+  it("rejects when no OpenAI key is configured", async () => {
     const classifier = createClassifierProvider({
-      env: {},
-      fallbackClassifier: { classify: fallback }
+      env: {}
     });
 
-    const result = await classifier.classify(input);
-
-    expect(result).toEqual(fallbackClassification);
-    expect(fallback).toHaveBeenCalledTimes(1);
+    await expect(classifier.classify(input)).rejects.toThrow("OpenAI API key is required for drift classification");
   });
 
-  it("rejects without fallback when no OpenAI key is configured and the parent signal is already aborted", async () => {
+  it("rejects when no OpenAI key is configured and the parent signal is already aborted", async () => {
     const controller = new AbortController();
     controller.abort();
-    const fallback = vi.fn(async () => fallbackClassification);
     const classifier = createClassifierProvider({
-      env: {},
-      fallbackClassifier: { classify: fallback }
+      env: {}
     });
 
     await expect(classifier.classify(input, controller.signal)).rejects.toThrow(/aborted/i);
-    expect(fallback).not.toHaveBeenCalled();
   });
 
   it("uses OpenAI when an API key is configured", async () => {
@@ -72,64 +58,45 @@ describe("createClassifierProvider", () => {
       reasons: ["The tab may support research."]
     };
     const cloud = vi.fn(async () => cloudClassification);
-    const fallback = vi.fn(async () => fallbackClassification);
     const classifier = createClassifierProvider({
       env: { OPENAI_API_KEY: "test-key" },
-      cloudClassifier: { classify: cloud },
-      fallbackClassifier: { classify: fallback }
+      cloudClassifier: { classify: cloud }
     });
 
     const result = await classifier.classify(input);
 
     expect(result).toEqual(cloudClassification);
     expect(cloud).toHaveBeenCalledTimes(1);
-    expect(fallback).not.toHaveBeenCalled();
   });
 
-  it("falls back when the cloud classifier fails", async () => {
+  it("rejects when the cloud classifier fails", async () => {
     const cloud = vi.fn(async () => {
       throw new Error("provider unavailable");
     });
-    const fallback = vi.fn(async () => fallbackClassification);
     const classifier = createClassifierProvider({
       env: { OPENAI_API_KEY: "test-key" },
-      cloudClassifier: { classify: cloud },
-      fallbackClassifier: { classify: fallback }
+      cloudClassifier: { classify: cloud }
     });
 
-    const result = await classifier.classify(input);
-
-    expect(result).toEqual({
-      ...fallbackClassification,
-      reasons: ["fallback heuristic after cloud classifier error", ...fallbackClassification.reasons]
-    });
+    await expect(classifier.classify(input)).rejects.toThrow("provider unavailable");
   });
 
-  it("falls back after timeout even when the cloud classifier ignores abort", async () => {
+  it("rejects after timeout even when the cloud classifier ignores abort", async () => {
     vi.useFakeTimers();
     try {
       const cloud = vi.fn(() => new Promise<DriftClassification>(() => undefined));
-      const fallback = vi.fn(async () => fallbackClassification);
       const classifier = createClassifierProvider({
         env: { OPENAI_API_KEY: "test-key" },
         cloudClassifier: { classify: cloud },
-        fallbackClassifier: { classify: fallback },
         timeoutMs: 25
       });
 
-      const resultPromise = classifier.classify(input);
+      const resultPromise = expect(classifier.classify(input)).rejects.toThrow("cloud classifier timeout");
 
       await vi.advanceTimersByTimeAsync(24);
-      expect(fallback).not.toHaveBeenCalled();
 
       await vi.advanceTimersByTimeAsync(1);
-      const result = await resultPromise;
-
-      expect(result).toEqual({
-        ...fallbackClassification,
-        reasons: ["fallback heuristic after cloud classifier timeout", ...fallbackClassification.reasons]
-      });
-      expect(fallback).toHaveBeenCalledTimes(1);
+      await resultPromise;
     } finally {
       vi.useRealTimers();
     }
@@ -139,23 +106,17 @@ describe("createClassifierProvider", () => {
     vi.useFakeTimers();
     try {
       const cloud = vi.fn(() => new Promise<DriftClassification>(() => undefined));
-      const fallback = vi.fn(async () => fallbackClassification);
       const classifier = createClassifierProvider({
         env: { OPENAI_API_KEY: "test-key" },
-        cloudClassifier: { classify: cloud },
-        fallbackClassifier: { classify: fallback }
+        cloudClassifier: { classify: cloud }
       });
 
-      const resultPromise = classifier.classify(input);
+      const resultPromise = expect(classifier.classify(input)).rejects.toThrow("cloud classifier timeout");
 
       await vi.advanceTimersByTimeAsync(4_999);
-      expect(fallback).not.toHaveBeenCalled();
 
       await vi.advanceTimersByTimeAsync(1);
-      const result = await resultPromise;
-
-      expect(result.reasons[0]).toBe("fallback heuristic after cloud classifier timeout");
-      expect(fallback).toHaveBeenCalledTimes(1);
+      await resultPromise;
     } finally {
       vi.useRealTimers();
     }
@@ -164,21 +125,18 @@ describe("createClassifierProvider", () => {
   it("rejects without fallback when the parent signal aborts while cloud classification is pending", async () => {
     const controller = new AbortController();
     const cloud = vi.fn(() => new Promise<DriftClassification>(() => undefined));
-    const fallback = vi.fn(async () => fallbackClassification);
     const classifier = createClassifierProvider({
       env: { OPENAI_API_KEY: "test-key" },
-      cloudClassifier: { classify: cloud },
-      fallbackClassifier: { classify: fallback }
+      cloudClassifier: { classify: cloud }
     });
 
     const result = classifier.classify(input, controller.signal);
     controller.abort();
 
     await expect(result).rejects.toThrow(/aborted/i);
-    expect(fallback).not.toHaveBeenCalled();
   });
 
-  it("rejects without fallback when parent abort makes an abort-aware cloud classifier reject", async () => {
+  it("rejects when parent abort makes an abort-aware cloud classifier reject", async () => {
     const controller = new AbortController();
     const cloud = vi.fn(
       (_input, signal?: AbortSignal) =>
@@ -186,21 +144,18 @@ describe("createClassifierProvider", () => {
           signal?.addEventListener("abort", () => reject(new Error("cloud saw child abort")), { once: true });
         })
     );
-    const fallback = vi.fn(async () => fallbackClassification);
     const classifier = createClassifierProvider({
       env: { OPENAI_API_KEY: "test-key" },
-      cloudClassifier: { classify: cloud },
-      fallbackClassifier: { classify: fallback }
+      cloudClassifier: { classify: cloud }
     });
 
     const result = classifier.classify(input, controller.signal);
     controller.abort();
 
     await expect(result).rejects.toThrow(/aborted/i);
-    expect(fallback).not.toHaveBeenCalled();
   });
 
-  it("rejects without fallback when the parent signal is already aborted", async () => {
+  it("rejects when the parent signal is already aborted", async () => {
     const controller = new AbortController();
     controller.abort();
     const cloud = vi.fn(async () => ({
@@ -208,88 +163,49 @@ describe("createClassifierProvider", () => {
       score: 0.9,
       reasons: ["cloud result"]
     }));
-    const fallback = vi.fn(async () => fallbackClassification);
     const classifier = createClassifierProvider({
       env: { OPENAI_API_KEY: "test-key" },
-      cloudClassifier: { classify: cloud },
-      fallbackClassifier: { classify: fallback }
+      cloudClassifier: { classify: cloud }
     });
 
     await expect(classifier.classify(input, controller.signal)).rejects.toThrow(/aborted/i);
     expect(cloud).not.toHaveBeenCalled();
-    expect(fallback).not.toHaveBeenCalled();
   });
 
-  it("uses the fallback classifier when the provider is forced to heuristic", async () => {
+  it("rejects when the provider is forced to heuristic", async () => {
     const cloud = vi.fn(async () => ({
       label: "aligned" as const,
       score: 0.9,
       reasons: ["cloud result"]
     }));
-    const fallback = vi.fn(async () => fallbackClassification);
     const classifier = createClassifierProvider({
       env: {
         OPENAI_API_KEY: "test-key",
         DRIFT_CLASSIFIER_PROVIDER: "heuristic"
       },
-      cloudClassifier: { classify: cloud },
-      fallbackClassifier: { classify: fallback }
+      cloudClassifier: { classify: cloud }
     });
 
-    const result = await classifier.classify(input);
-
-    expect(result).toEqual(fallbackClassification);
-    expect(fallback).toHaveBeenCalledTimes(1);
+    await expect(classifier.classify(input)).rejects.toThrow("unknown classifier provider: heuristic");
     expect(cloud).not.toHaveBeenCalled();
   });
 
-  it("uses fallback with an unknown-provider reason when the provider value is unsupported", async () => {
+  it("rejects with a useful error when the provider value is unsupported", async () => {
     const cloud = vi.fn(async () => ({
       label: "aligned" as const,
       score: 0.9,
       reasons: ["cloud result"]
     }));
-    const fallback = vi.fn(async () => fallbackClassification);
     const classifier = createClassifierProvider({
       env: {
         OPENAI_API_KEY: "test-key",
         DRIFT_CLASSIFIER_PROVIDER: "opneai"
       },
-      cloudClassifier: { classify: cloud },
-      fallbackClassifier: { classify: fallback }
+      cloudClassifier: { classify: cloud }
     });
 
-    const result = await classifier.classify(input);
-
-    expect(result).toEqual({
-      ...fallbackClassification,
-      reasons: ["unknown classifier provider: opneai", ...fallbackClassification.reasons]
-    });
-    expect(fallback).toHaveBeenCalledTimes(1);
+    await expect(classifier.classify(input)).rejects.toThrow("unknown classifier provider: opneai");
     expect(cloud).not.toHaveBeenCalled();
-  });
-
-  it("rejects without fallback when forced heuristic receives an already-aborted parent signal", async () => {
-    const controller = new AbortController();
-    controller.abort();
-    const cloud = vi.fn(async () => ({
-      label: "aligned" as const,
-      score: 0.9,
-      reasons: ["cloud result"]
-    }));
-    const fallback = vi.fn(async () => fallbackClassification);
-    const classifier = createClassifierProvider({
-      env: {
-        OPENAI_API_KEY: "test-key",
-        DRIFT_CLASSIFIER_PROVIDER: "heuristic"
-      },
-      cloudClassifier: { classify: cloud },
-      fallbackClassifier: { classify: fallback }
-    });
-
-    await expect(classifier.classify(input, controller.signal)).rejects.toThrow(/aborted/i);
-    expect(cloud).not.toHaveBeenCalled();
-    expect(fallback).not.toHaveBeenCalled();
   });
 
   it("passes DRIFT_CLASSIFIER_MODEL into the OpenAI classifier", async () => {

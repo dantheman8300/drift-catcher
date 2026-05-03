@@ -88,6 +88,27 @@ describe("createSessionService", () => {
     expect(service.getState().latestClassification?.label).toBe("aligned");
   });
 
+  it("records classifier errors without notifying", async () => {
+    const classifier = vi.fn(async () => {
+      throw new Error("OpenAI API key is required for drift classification");
+    });
+    const notifier = { notifyDrift: vi.fn() };
+    const service = createSessionService({
+      classifier,
+      notifier,
+      now: () => new Date("2026-05-03T16:00:00.000Z"),
+      classificationDebounceMs: 0
+    });
+
+    service.startSession("Fix the payment redirect bug");
+    const resolved = await service.handleTabActivity(event());
+
+    expect(classifier).toHaveBeenCalledTimes(1);
+    expect(notifier.notifyDrift).not.toHaveBeenCalled();
+    expect(resolved.lastError).toBe("OpenAI API key is required for drift classification");
+    expect(resolved.lastNotificationAt).toBeNull();
+  });
+
   it("enforces a two minute notification cooldown by host", async () => {
     const classifier = vi.fn(async () => drift);
     const notifier = { notifyDrift: vi.fn() };

@@ -137,6 +137,30 @@ describe("createOpenAiClassifier", () => {
     expect(prompt).not.toContain("invite-link");
   });
 
+  it("prompts for conservative common-sense drift classification", async () => {
+    const client = fakeClient({
+      label: "maybe_related",
+      score: 0.5,
+      reasons: ["Ambiguous tabs should not trigger a nudge."]
+    });
+    const classifier = createOpenAiClassifier({ client, model: "gpt-5.4-nano" });
+
+    await classifier.classify({
+      intent: "Fix the payment redirect bug",
+      event: eventWithUrl("https://www.google.com/search?q=payment+redirect+bug")
+    });
+
+    const prompt = userPrompt(firstRequest(client));
+
+    expect(prompt).toContain("common-sense nudge");
+    expect(prompt).toContain("obvious distraction");
+    expect(prompt).toContain("Do not use drift just because there is no obvious keyword overlap.");
+    expect(prompt).toContain(
+      "New tabs, blank tabs, generic browser pages, search, docs, source control, AI chat, and work tools should be maybe_related unless there is clear off-task evidence."
+    );
+    expect(prompt).toContain("Use maybe_related when evidence is insufficient.");
+  });
+
   it("redacts unparseable tab URLs before prompting", async () => {
     const client = fakeClient({
       label: "drift",

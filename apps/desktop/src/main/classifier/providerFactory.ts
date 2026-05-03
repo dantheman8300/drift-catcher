@@ -1,5 +1,4 @@
 import type { DriftClassification } from "@drift-catcher/shared";
-import { heuristicClassifier } from "./heuristicClassifier";
 import { createOpenAiClassifier } from "./openAiClassifier";
 import type { ClassifierInput, DriftClassifier } from "./types";
 
@@ -12,7 +11,6 @@ interface ClassifierEnv {
 export interface ClassifierProviderOptions {
   env?: ClassifierEnv;
   cloudClassifier?: DriftClassifier;
-  fallbackClassifier?: DriftClassifier;
   timeoutMs?: number;
 }
 
@@ -28,13 +26,6 @@ class CloudClassifierTimeoutError extends Error {
     super("cloud classifier timeout");
     this.name = "CloudClassifierTimeoutError";
   }
-}
-
-function withFallbackReason(classification: DriftClassification, reason: string): DriftClassification {
-  return {
-    ...classification,
-    reasons: [reason, ...classification.reasons].slice(0, 3)
-  };
 }
 
 function throwIfParentAborted(signal: AbortSignal | undefined): void {
@@ -91,29 +82,27 @@ async function classifyWithTimeout(
   }
 }
 
-function createFallbackProvider(fallbackClassifier: DriftClassifier, reason?: string): DriftClassifier {
+function createUnavailableProvider(message: string): DriftClassifier {
   return {
-    async classify(input, signal) {
+    async classify(_input, signal) {
       throwIfParentAborted(signal);
-      const fallback = await fallbackClassifier.classify(input, signal);
-      return reason ? withFallbackReason(fallback, reason) : fallback;
+      throw new Error(message);
     }
   };
 }
 
 export function createClassifierProvider(options: ClassifierProviderOptions = {}): DriftClassifier {
   const env = options.env ?? process.env;
-  const fallbackClassifier = options.fallbackClassifier ?? heuristicClassifier;
   const provider = env.DRIFT_CLASSIFIER_PROVIDER ?? "auto";
-  const isKnownProvider = provider === "auto" || provider === "openai" || provider === "heuristic";
+  const isKnownProvider = provider === "auto" || provider === "openai";
   const shouldUseOpenAi = provider === "openai" || (provider === "auto" && Boolean(env.OPENAI_API_KEY));
 
   if (!isKnownProvider) {
-    return createFallbackProvider(fallbackClassifier, `unknown classifier provider: ${provider}`);
+    return createUnavailableProvider(`unknown classifier provider: ${provider}`);
   }
 
   if (!shouldUseOpenAi) {
-    return createFallbackProvider(fallbackClassifier);
+    return createUnavailableProvider("OpenAI API key is required for drift classification");
   }
 
   const cloudClassifier =
@@ -126,22 +115,7 @@ export function createClassifierProvider(options: ClassifierProviderOptions = {}
 
   return {
     async classify(input, signal) {
-      try {
-        return await classifyWithTimeout(cloudClassifier, input, signal, timeoutMs);
-      } catch (error) {
-        if (error instanceof ParentAbortError) {
-          throw error;
-        }
-
-        throwIfParentAborted(signal);
-
-        const fallback = await fallbackClassifier.classify(input, signal);
-        const reason =
-          error instanceof CloudClassifierTimeoutError
-            ? "fallback heuristic after cloud classifier timeout"
-            : "fallback heuristic after cloud classifier error";
-        return withFallbackReason(fallback, reason);
-      }
+      return classifyWithTimeout(cloudClassifier, input, signal, timeoutMs);
     }
   };
 }
