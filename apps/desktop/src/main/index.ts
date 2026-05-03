@@ -5,6 +5,7 @@ import { heuristicClassifier } from "./classifier/heuristicClassifier";
 import { createElectronNotifier } from "./notifications/electronNotifier";
 import { startValidatedSession } from "./session/sessionIntent";
 import { createSessionService } from "./session/sessionService";
+import { createMainWindowOptions } from "./windowOptions";
 import { createTabActivityServer } from "./ws/tabActivityServer";
 
 const distDir = fileURLToPath(new URL(".", import.meta.url));
@@ -42,18 +43,7 @@ sessionService.subscribe(() => {
 });
 
 function createMainWindow(): BrowserWindow {
-  const window = new BrowserWindow({
-    width: 720,
-    height: 560,
-    minWidth: 620,
-    minHeight: 480,
-    title: "Drift Catcher",
-    webPreferences: {
-      preload: join(distDir, "../preload/index.mjs"),
-      contextIsolation: true,
-      nodeIntegration: false
-    }
-  });
+  const window = new BrowserWindow(createMainWindowOptions(distDir));
 
   mainWindow = window;
 
