@@ -76,9 +76,12 @@ Write `package.json`:
     "test": "pnpm -r run test",
     "typecheck": "pnpm -r run typecheck"
   },
+  "engines": {
+    "node": ">=20.19.0"
+  },
   "devDependencies": {
-    "typescript": "latest",
-    "vitest": "latest"
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.5"
   }
 }
 ```
@@ -107,6 +110,10 @@ Write `tsconfig.base.json`:
     "forceConsistentCasingInFileNames": true,
     "module": "ESNext",
     "moduleResolution": "Bundler",
+    "baseUrl": ".",
+    "paths": {
+      "@drift-catcher/shared": ["packages/shared/src/index.ts"]
+    },
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true
@@ -138,8 +145,8 @@ Write `packages/shared/package.json`:
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "typescript": "latest",
-    "vitest": "latest"
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.5"
   }
 }
 ```
@@ -161,21 +168,21 @@ Write `apps/desktop/package.json`:
   },
   "dependencies": {
     "@drift-catcher/shared": "workspace:*",
-    "@vitejs/plugin-react": "latest",
-    "react": "latest",
-    "react-dom": "latest",
-    "ws": "latest"
+    "react": "^19.2.5",
+    "react-dom": "^19.2.5",
+    "ws": "^8.20.0"
   },
   "devDependencies": {
-    "@types/node": "latest",
-    "@types/react": "latest",
-    "@types/react-dom": "latest",
-    "@types/ws": "latest",
-    "electron": "latest",
-    "electron-vite": "latest",
-    "typescript": "latest",
-    "vite": "latest",
-    "vitest": "latest"
+    "@types/node": "^24.10.1",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@types/ws": "^8.18.1",
+    "@vitejs/plugin-react": "^5.1.2",
+    "electron": "^41.5.0",
+    "electron-vite": "^5.0.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.2.7",
+    "vitest": "^4.1.5"
   }
 }
 ```
@@ -195,17 +202,17 @@ Write `apps/extension/package.json`:
   },
   "dependencies": {
     "@drift-catcher/shared": "workspace:*",
-    "@vitejs/plugin-react": "latest",
-    "react": "latest",
-    "react-dom": "latest"
+    "react": "^19.2.5",
+    "react-dom": "^19.2.5"
   },
   "devDependencies": {
-    "@types/chrome": "latest",
-    "@types/react": "latest",
-    "@types/react-dom": "latest",
-    "typescript": "latest",
-    "vite": "latest",
-    "vitest": "latest"
+    "@types/chrome": "^0.1.40",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^5.1.2",
+    "typescript": "^5.9.3",
+    "vite": "^7.2.7",
+    "vitest": "^4.1.5"
   }
 }
 ```
