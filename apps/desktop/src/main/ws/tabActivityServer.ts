@@ -1,5 +1,5 @@
 import { validateInboundMessage, type TabActivityEvent, type WebSocketStatus } from "@drift-catcher/shared";
-import { WebSocketServer } from "ws";
+import { WebSocketServer, type WebSocket } from "ws";
 
 export interface Logger {
   info(message: string): void;
@@ -29,25 +29,40 @@ const defaultLogger: Logger = {
 
 export function createTabActivityServer(options: TabActivityServerOptions): TabActivityServer {
   let server: WebSocketServer | null = null;
+  let startPromise: Promise<void> | null = null;
+  const clients = new Set<WebSocket>();
   const logger = options.logger ?? defaultLogger;
+
+  function currentPort() {
+    const address = server?.address();
+    if (typeof address === "object" && address !== null) return address.port;
+    return options.port;
+  }
 
   return {
     start() {
-      return new Promise((resolve, reject) => {
-        server = new WebSocketServer({ port: options.port, host: options.host });
+      if (startPromise) return startPromise;
 
-        server.once("listening", () => {
+      const activeServer = new WebSocketServer({ port: options.port, host: options.host });
+      server = activeServer;
+      startPromise = new Promise((resolve, reject) => {
+        activeServer.once("listening", () => {
           options.onStatus?.("listening", null);
-          logger.info(`Tab activity server listening on ${options.host}:${this.port()}`);
+          logger.info(`Tab activity server listening on ${options.host}:${currentPort()}`);
           resolve();
         });
 
-        server.once("error", (error) => {
+        activeServer.once("error", (error) => {
+          if (server === activeServer) {
+            server = null;
+            startPromise = null;
+          }
           options.onStatus?.("error", error.message);
           reject(error);
         });
 
-        server.on("connection", (socket) => {
+        activeServer.on("connection", (socket) => {
+          clients.add(socket);
           options.onStatus?.("connected", null);
           socket.send(JSON.stringify({ type: "server_status", payload: { listening: true } }));
 
@@ -70,10 +85,13 @@ export function createTabActivityServer(options: TabActivityServerOptions): TabA
           });
 
           socket.on("close", () => {
-            options.onStatus?.("disconnected", null);
+            clients.delete(socket);
+            if (clients.size === 0) options.onStatus?.("disconnected", null);
           });
         });
       });
+
+      return startPromise;
     },
     stop() {
       return new Promise((resolve, reject) => {
@@ -83,16 +101,17 @@ export function createTabActivityServer(options: TabActivityServerOptions): TabA
         }
         const activeServer = server;
         server = null;
+        startPromise = null;
+        for (const client of clients) client.terminate();
         activeServer.close((error) => {
+          clients.clear();
           if (error) reject(error);
           else resolve();
         });
       });
     },
     port() {
-      const address = server?.address();
-      if (typeof address === "object" && address !== null) return address.port;
-      return options.port;
+      return currentPort();
     }
   };
 }

@@ -3,8 +3,13 @@ import WebSocket from "ws";
 import { createTabActivityServer, type TabActivityServer } from "./tabActivityServer";
 
 let server: TabActivityServer | null = null;
+let clients: WebSocket[] = [];
 
 afterEach(async () => {
+  for (const client of clients) {
+    if (client.readyState === WebSocket.OPEN || client.readyState === WebSocket.CONNECTING) client.close();
+  }
+  clients = [];
   if (server) await server.stop();
   server = null;
 });
@@ -31,6 +36,16 @@ function waitForOpen(socket: WebSocket): Promise<void> {
   });
 }
 
+function connect(port: number): Promise<WebSocket> {
+  const client = new WebSocket(`ws://127.0.0.1:${port}`);
+  clients.push(client);
+  return waitForOpen(client).then(() => client);
+}
+
+function timeout<T>(ms: number, value: T): Promise<T> {
+  return new Promise((resolve) => setTimeout(() => resolve(value), ms));
+}
+
 async function waitForAssertion(assertion: () => void): Promise<void> {
   const startedAt = Date.now();
   let lastError: unknown;
@@ -52,8 +67,7 @@ describe("createTabActivityServer", () => {
     server = createTabActivityServer({ port: 0, host: "127.0.0.1", onEvent });
     await server.start();
 
-    const client = new WebSocket(`ws://127.0.0.1:${server.port()}`);
-    await waitForOpen(client);
+    const client = await connect(server.port());
     client.send(JSON.stringify(validMessage));
     await waitForAssertion(() => expect(onEvent).toHaveBeenCalledTimes(1));
 
@@ -67,12 +81,51 @@ describe("createTabActivityServer", () => {
     server = createTabActivityServer({ port: 0, host: "127.0.0.1", onEvent, logger });
     await server.start();
 
-    const client = new WebSocket(`ws://127.0.0.1:${server.port()}`);
-    await waitForOpen(client);
+    const client = await connect(server.port());
     client.send(JSON.stringify({ type: "tab_activity", payload: { url: "bad" } }));
 
     await waitForAssertion(() => expect(logger.warn).toHaveBeenCalled());
     expect(onEvent).not.toHaveBeenCalled();
     client.close();
+  });
+
+  it("stops when a client is still connected", async () => {
+    const onEvent = vi.fn();
+    server = createTabActivityServer({ port: 0, host: "127.0.0.1", onEvent });
+    await server.start();
+
+    await connect(server.port());
+    const result = await Promise.race([server.stop().then(() => "stopped"), timeout(250, "timed out")]);
+    server = null;
+
+    expect(result).toBe("stopped");
+  });
+
+  it("does not replace the active server on repeated start", async () => {
+    const onEvent = vi.fn();
+    server = createTabActivityServer({ port: 0, host: "127.0.0.1", onEvent });
+    await server.start();
+    const firstPort = server.port();
+
+    await server.start();
+
+    expect(server.port()).toBe(firstPort);
+  });
+
+  it("reports disconnected only after the final client closes", async () => {
+    const onEvent = vi.fn();
+    const onStatus = vi.fn();
+    server = createTabActivityServer({ port: 0, host: "127.0.0.1", onEvent, onStatus });
+    await server.start();
+
+    const firstClient = await connect(server.port());
+    const secondClient = await connect(server.port());
+
+    firstClient.close();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(onStatus).not.toHaveBeenCalledWith("disconnected", null);
+
+    secondClient.close();
+    await waitForAssertion(() => expect(onStatus).toHaveBeenCalledWith("disconnected", null));
   });
 });
