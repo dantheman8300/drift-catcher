@@ -1,6 +1,6 @@
 # Drift Catcher
 
-Drift Catcher is a lightweight intent-aware Mac desktop companion and Chrome extension. The first MVP tracks the current focus intent in memory, receives active Chrome tab URL/title events over a local WebSocket, classifies likely drift with a deterministic heuristic, and sends neutral native macOS notifications.
+Drift Catcher is a lightweight intent-aware Mac desktop companion and Chrome extension. The current MVP tracks the current focus intent in memory, receives active Chrome tab URL/title events over a local WebSocket, classifies likely drift through a cloud-first classifier with heuristic fallback, and sends neutral native macOS notifications only for the latest active tab.
 
 ## Requirements
 
@@ -25,6 +25,25 @@ pnpm dev:desktop
 ```
 
 The desktop app listens for tab activity at `ws://localhost:3784`.
+
+## Classification Configuration
+
+By default, the desktop app uses OpenAI for classification when `OPENAI_API_KEY` is present. If the key is missing, the provider times out, the network is unavailable, or the model returns invalid structured output, the app falls back to the local heuristic classifier.
+
+```bash
+OPENAI_API_KEY=sk-... pnpm dev:desktop
+```
+
+Optional environment variables:
+
+- `DRIFT_CLASSIFIER_PROVIDER=auto` uses OpenAI when `OPENAI_API_KEY` is set and otherwise uses the heuristic fallback.
+- `DRIFT_CLASSIFIER_PROVIDER=openai` forces the OpenAI classifier path.
+- `DRIFT_CLASSIFIER_PROVIDER=heuristic` forces local heuristic classification.
+- `DRIFT_CLASSIFIER_MODEL=gpt-5.4-nano` overrides the OpenAI model.
+
+The classifier debounces rapid tab changes and ignores stale model results, so a late result from an old tab cannot trigger a notification after the user has moved elsewhere.
+
+Cloud classification sends only the focus intent, tab title, and hostname/redacted URL to the provider. OpenAI requests use `store: false`.
 
 ## Build And Load Extension
 
@@ -56,4 +75,4 @@ The extension sends active tab URL, active tab title, activity kind, timestamp, 
 
 ## Deferred
 
-SQLite persistence, LLM providers, session recaps, save-for-later, notification action buttons, page text snippets, mobile apps, and deep OS monitoring are outside this MVP.
+SQLite persistence, full local model providers, session recaps, save-for-later, notification action buttons, page text snippets, mobile apps, and deep OS monitoring are outside this MVP.
