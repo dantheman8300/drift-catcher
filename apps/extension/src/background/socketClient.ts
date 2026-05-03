@@ -1,3 +1,5 @@
+import type { TabActivityMessage } from "@drift-catcher/shared";
+
 export type ExtensionConnectionStatus = "connected" | "disconnected" | "connecting";
 
 export interface SocketClientOptions {
@@ -9,6 +11,7 @@ const RECONNECT_DELAY_MS = 1500;
 
 export class LocalSocketClient {
   private socket: WebSocket | null = null;
+  private pendingMessage: TabActivityMessage | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly options: SocketClientOptions) {}
@@ -35,6 +38,7 @@ export class LocalSocketClient {
     nextSocket.addEventListener("open", () => {
       if (this.socket !== nextSocket) return;
       this.emitStatus("connected");
+      this.flushPendingMessage(nextSocket);
     });
 
     nextSocket.addEventListener("close", () => {
@@ -47,14 +51,25 @@ export class LocalSocketClient {
     });
   }
 
-  send(message: unknown): void {
+  send(message: TabActivityMessage): void {
     this.connect();
 
     if (this.socket?.readyState !== WebSocket.OPEN) {
+      this.pendingMessage = message;
       return;
     }
 
     this.socket.send(JSON.stringify(message));
+  }
+
+  private flushPendingMessage(socket: WebSocket): void {
+    if (this.socket !== socket || socket.readyState !== WebSocket.OPEN || this.pendingMessage === null) {
+      return;
+    }
+
+    const message = this.pendingMessage;
+    this.pendingMessage = null;
+    socket.send(JSON.stringify(message));
   }
 
   private handleDisconnect(socket: WebSocket): void {
