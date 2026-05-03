@@ -117,5 +117,5 @@ export function classifyWithHeuristic(input: ClassifierInput): DriftClassificati
 }
 
 export const heuristicClassifier: DriftClassifier = {
-  classify: classifyWithHeuristic
+  classify: async (input) => classifyWithHeuristic(input)
 };

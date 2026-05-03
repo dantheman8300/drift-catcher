@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TabActivityEvent } from "@drift-catcher/shared";
-import { classifyWithHeuristic } from "./heuristicClassifier";
+import { classifyWithHeuristic, heuristicClassifier } from "./heuristicClassifier";
 
 function event(overrides: Partial<TabActivityEvent>): TabActivityEvent {
   return {
@@ -69,5 +69,19 @@ describe("classifyWithHeuristic", () => {
     });
 
     expect(result.label).not.toBe("aligned");
+  });
+
+  it("exposes the heuristic through the async classifier interface", async () => {
+    await expect(
+      heuristicClassifier.classify({
+        intent: "Prepare frontend system design interview",
+        event: event({
+          url: "https://www.greatfrontend.com/system-design",
+          title: "Frontend system design interview guide"
+        })
+      })
+    ).resolves.toMatchObject({
+      label: "aligned"
+    });
   });
 });

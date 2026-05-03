@@ -6,5 +6,5 @@ export interface ClassifierInput {
 }
 
 export interface DriftClassifier {
-  classify(input: ClassifierInput): DriftClassification;
+  classify(input: ClassifierInput, signal?: AbortSignal): Promise<DriftClassification>;
 }
