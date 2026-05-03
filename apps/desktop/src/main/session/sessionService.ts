@@ -89,7 +89,9 @@ export function createSessionService(options: SessionServiceOptions): SessionSer
       return update({
         sessionActive: false,
         intent: "",
-        latestClassification: null
+        currentActivity: null,
+        latestClassification: null,
+        lastNotificationAt: null
       });
     },
     setSocketStatus(status, error = null) {

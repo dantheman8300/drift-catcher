@@ -109,4 +109,20 @@ describe("createSessionService", () => {
 
     expect(notifier.notifyDrift).toHaveBeenCalledTimes(2);
   });
+
+  it("clears per-session state when stopping a session", () => {
+    const classifier = vi.fn(() => drift);
+    const notifier = { notifyDrift: vi.fn() };
+    const service = createSessionService({ classifier, notifier, now: () => new Date("2026-05-03T16:00:00.000Z") });
+
+    service.startSession("Prepare frontend system design interview");
+    service.handleTabActivity(event());
+    service.stopSession();
+
+    expect(service.getState().sessionActive).toBe(false);
+    expect(service.getState().intent).toBe("");
+    expect(service.getState().currentActivity).toBeNull();
+    expect(service.getState().latestClassification).toBeNull();
+    expect(service.getState().lastNotificationAt).toBeNull();
+  });
 });
