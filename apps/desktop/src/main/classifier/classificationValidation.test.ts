@@ -54,6 +54,20 @@ describe("parseDriftClassification", () => {
     ).toThrow("classification.label must be aligned, maybe_related, or drift");
   });
 
+  it("rejects invalid scores", () => {
+    expect(() =>
+      parseDriftClassification({
+        label: "aligned",
+        score: Number.NaN,
+        reasons: ["score is not finite"]
+      })
+    ).toThrow("classification.score must be a finite number");
+  });
+
+  it("rejects malformed provider output", () => {
+    expect(() => parseDriftClassification(null)).toThrow("classification must be an object");
+  });
+
   it("rejects missing reasons", () => {
     expect(() =>
       parseDriftClassification({
