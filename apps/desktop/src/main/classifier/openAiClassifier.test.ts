@@ -195,6 +195,32 @@ describe("createOpenAiClassifier", () => {
     expect(prompt).toContain("Tab URL: railway.com");
   });
 
+  it("prompts that obvious entertainment shorts are drift", async () => {
+    const client = fakeClient({
+      label: "drift",
+      score: 0.9,
+      reasons: ["Comedy shorts are unrelated to coding interview practice."]
+    });
+    const classifier = createOpenAiClassifier({ client, model: "gpt-5.4-nano" });
+
+    await classifier.classify({
+      intent: "Practice coding interviews",
+      event: eventWithTitleAndUrl(
+        "Theo Von Ask The Wildest Thing 😂 - YouTube",
+        "https://www.youtube.com/shorts/wcxDPxs58Ac"
+      )
+    });
+
+    const prompt = userPrompt(firstRequest(client));
+
+    expect(prompt).toContain(
+      "YouTube Shorts, comedy, celebrity/personality clips, memes, reactions, trailers, and viral entertainment are drift unless the title clearly supports the intent."
+    );
+    expect(prompt).toContain("Do not require absolute certainty when the visible title is an obvious entertainment distraction.");
+    expect(prompt).toContain("Tab title: Theo Von Ask The Wildest Thing");
+    expect(prompt).toContain("Tab URL: www.youtube.com");
+  });
+
   it("redacts unparseable tab URLs before prompting", async () => {
     const client = fakeClient({
       label: "drift",

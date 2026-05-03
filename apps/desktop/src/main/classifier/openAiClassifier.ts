@@ -44,6 +44,8 @@ function classificationPrompt(input: ClassifierInput): string {
     "Work tools are not automatically maybe_related.",
     "If a work-adjacent site shows a project, service, repo, dashboard, or app name that is clearly unrelated to the intent, classify it as drift.",
     "YouTube or media pages can be aligned or maybe_related when the title plausibly supports the intent.",
+    "YouTube Shorts, comedy, celebrity/personality clips, memes, reactions, trailers, and viral entertainment are drift unless the title clearly supports the intent.",
+    "Do not require absolute certainty when the visible title is an obvious entertainment distraction.",
     "Use maybe_related when evidence is insufficient.",
     "Do not moralize, shame, or infer sensitive traits."
   ].join("\n");
