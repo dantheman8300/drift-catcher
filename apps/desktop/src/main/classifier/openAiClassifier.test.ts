@@ -17,6 +17,13 @@ function event(): TabActivityEvent {
   };
 }
 
+function eventWithUrl(url: string): TabActivityEvent {
+  return {
+    ...event(),
+    url
+  };
+}
+
 type ParseResponse = Promise<{ output_parsed: unknown }>;
 type ParseMock = Mock<(request: Record<string, unknown>, options?: { signal?: AbortSignal }) => ParseResponse>;
 
@@ -71,13 +78,24 @@ describe("createOpenAiClassifier", () => {
           format: expect.objectContaining({
             strict: true,
             schema: expect.objectContaining({
+              type: "object",
+              additionalProperties: false,
               required: ["label", "score", "reasons"],
               properties: expect.objectContaining({
                 label: expect.objectContaining({
                   enum: ["aligned", "maybe_related", "drift"]
                 }),
-                score: expect.any(Object),
-                reasons: expect.any(Object)
+                score: expect.objectContaining({
+                  minimum: 0,
+                  maximum: 1
+                }),
+                reasons: expect.objectContaining({
+                  minItems: 1,
+                  maxItems: 3,
+                  items: expect.objectContaining({
+                    type: "string"
+                  })
+                })
               })
             })
           })
@@ -109,6 +127,28 @@ describe("createOpenAiClassifier", () => {
     expect(prompt).not.toContain("secret-doc-id");
     expect(prompt).not.toContain("token=secret-token");
     expect(prompt).not.toContain("invite-link");
+  });
+
+  it("redacts unparseable tab URLs before prompting", async () => {
+    const client = fakeClient({
+      label: "drift",
+      score: 0.82,
+      reasons: ["The active tab appears unrelated to the declared intent."]
+    });
+    const classifier = createOpenAiClassifier({ client, model: "gpt-5.4-nano" });
+
+    await classifier.classify({
+      intent: "Prepare frontend system design interview",
+      event: eventWithUrl("docs.example.com/private/path?token=secret#frag")
+    });
+
+    const prompt = userPrompt(firstRequest(client));
+
+    expect(prompt).toContain("Tab URL: (unparseable URL)");
+    expect(prompt).not.toContain("private");
+    expect(prompt).not.toContain("token");
+    expect(prompt).not.toContain("secret");
+    expect(prompt).not.toContain("frag");
   });
 
   it("rejects invalid structured output", async () => {
